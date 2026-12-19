@@ -104,8 +104,20 @@ Berkas terkait:
 - `app/android/.../MyosaAccessibilityService.kt` — dump UI, gestur, set-text, aksi global
 - `app/android/.../MainActivity.kt` — MethodChannel `myosa/device`
 
-Batas jujur: `notifications` belum membaca isi notifikasi (butuh NotificationListenerService,
-belum dibuat). Layar terkunci membatasi gestur — Android tidak mengizinkannya.
+### Baca notifikasi (v1.3)
+
+`phone notifications [text=...]` kini membaca isi notifikasi sungguhan lewat
+`MyosaNotificationService` (NotificationListenerService, simpan 40 notifikasi terakhir di memori,
+terbaru dulu).
+
+1. Tab **HP** → panel **Baca Notifikasi** → **Nyalakan Izin Notifikasi** → nyalakan **Myosa Agent**.
+2. Kembali ke app → **Chat**: *"apa saja notifikasi terakhir?"* atau *"ada notifikasi dari Budi?"*.
+
+Tanpa izin, jawabannya ERROR yang jelas, bukan data karangan. Membaca notifikasi tidak minta kartu
+izin (sama seperti `dump`/`find`): hanya membaca.
+
+Batas jujur: riwayat notifikasi hanya di memori, hilang saat proses app dimatikan.
+Layar terkunci membatasi gestur — Android tidak mengizinkannya.
 
 ## Uji yang sudah dijalankan
 

@@ -90,7 +90,7 @@ TOOLS = [
             "Aksi: dump (lihat pohon UI + koordinat), tap(x,y), long_press(x,y), "
             "swipe(x1,y1,x2,y2,duration_ms), scroll(direction=up|down|left|right), "
             "input_text(text, ke fokus saat ini), key(back|home|recents|notifications), "
-            "open_app(package), notifications (baca notifikasi terakhir), find(text) "
+            "open_app(package), notifications (baca notifikasi terakhir, text opsional = filter), find(text) "
             "(cari elemen berdasarkan teks dan kembalikan koordinat tengahnya). "
             "SELALU dump dulu sebelum tap supaya koordinat benar.",
             {"action": ("string", "nama aksi"),

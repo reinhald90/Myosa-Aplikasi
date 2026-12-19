@@ -48,6 +48,8 @@ class MainActivity : FlutterActivity() {
             "status" -> result.success(mapOf(
                 "enabled" to isAccessibilityEnabled(),
                 "running" to (MyosaAccessibilityService.instance != null),
+                "notifEnabled" to isNotificationAccessEnabled(),
+                "notifRunning" to (MyosaNotificationService.instance != null),
                 "model" to "${Build.MANUFACTURER} ${Build.MODEL}",
                 "android" to Build.VERSION.SDK_INT,
                 "package" to packageName
@@ -55,6 +57,12 @@ class MainActivity : FlutterActivity() {
 
             "openSettings" -> {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                result.success(true)
+            }
+
+            "openNotificationSettings" -> {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 result.success(true)
             }
@@ -80,6 +88,13 @@ class MainActivity : FlutterActivity() {
 
             else -> result.notImplemented()
         }
+    }
+
+    /** Apakah layanan pembaca notifikasi sudah diizinkan user. */
+    private fun isNotificationAccessEnabled(): Boolean {
+        val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: return false
+        val expected = "$packageName/${MyosaNotificationService::class.java.name}"
+        return flat.split(':').any { it.equals(expected, ignoreCase = true) }
     }
 
     private fun runAction(call: MethodCall, result: MethodChannel.Result) {
@@ -111,7 +126,7 @@ class MainActivity : FlutterActivity() {
                 "input_text" -> ok(result, svc.setTextOnFocused(args["text"] as? String ?: ""))
                 "key" -> ok(result, svc.globalAction(args["key"] as? String ?: "back"))
                 "notifications" -> result.success(mapOf("ok" to true,
-                    "result" to notificationsSummary()))
+                    "result" to notificationsSummary(args["text"] as? String ?: "")))
                 else -> result.success(mapOf("ok" to false, "error" to "aksi tidak dikenal: $action"))
             }
         } catch (e: Exception) {
@@ -128,11 +143,18 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * Ringkasan notifikasi aktif.
-     * ponytail: butuh NotificationListenerService untuk isi penuh; sekarang hanya
-     * jumlah notifikasi yang sedang tampil. Tambah listener kalau perlu isi teks.
+     * Ringkasan notifikasi dari MyosaNotificationService.
+     * Kalau izin belum diberikan, kembalikan pesan jelas (bukan data karangan)
+     * plus penanda need_access supaya aplikasi bisa membuka Pengaturan.
      */
-    private fun notificationsSummary(): String {
-        return "notifikasi: butuh izin NotificationListener (belum diaktifkan)"
+    private fun notificationsSummary(query: String): String {
+        if (!isNotificationAccessEnabled()) {
+            return "ERROR: izin akses notifikasi belum aktif. Buka Pengaturan > Aksesibilitas > " +
+                "Myosa Agent > Akses notifikasi, lalu nyalakan."
+        }
+        val svc = MyosaNotificationService.instance
+            ?: return "ERROR: layanan notifikasi belum tersambung. Tutup lalu buka lagi aplikasi " +
+                "Myosa Agent, atau nyalakan ulang izin akses notifikasi."
+        return svc.summary(query)
     }
 }

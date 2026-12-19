@@ -17,6 +17,8 @@ class DeviceService extends ChangeNotifier {
   bool connected = false;
   bool a11yEnabled = false;
   bool a11yRunning = false;
+  bool notifEnabled = false;
+  bool notifRunning = false;
   String model = '';
   int androidSdk = 0;
   String statusText = 'Belum tersambung';
@@ -35,6 +37,8 @@ class DeviceService extends ChangeNotifier {
       if (r == null) return;
       a11yEnabled = r['enabled'] == true;
       a11yRunning = r['running'] == true;
+      notifEnabled = r['notifEnabled'] == true;
+      notifRunning = r['notifRunning'] == true;
       model = (r['model'] ?? '').toString();
       androidSdk = (r['android'] as num?)?.toInt() ?? 0;
       notifyListeners();
@@ -48,6 +52,14 @@ class DeviceService extends ChangeNotifier {
       await _channel.invokeMethod('openSettings');
     } catch (e) {
       _addLog('gagal buka pengaturan: $e');
+    }
+  }
+
+  Future<void> openNotificationSettings() async {
+    try {
+      await _channel.invokeMethod('openNotificationSettings');
+    } catch (e) {
+      _addLog('gagal buka pengaturan notifikasi: $e');
     }
   }
 
@@ -135,8 +147,6 @@ class DeviceService extends ChangeNotifier {
         final r = await _channel.invokeMapMethod<String, dynamic>('openApp',
             {'package': args['package'] ?? ''});
         res = r ?? {'ok': false, 'error': 'tidak ada jawaban platform'};
-      } else if (action == 'notifications') {
-        res = _summaryResult('notifikasi belum bisa dibaca (butuh NotificationListener)');
       } else {
         final r = await _channel.invokeMapMethod<String, dynamic>('run',
             {'action': action, 'args': args});
@@ -155,9 +165,6 @@ class DeviceService extends ChangeNotifier {
       'error': res['error'],
     }));
   }
-
-  Map<String, dynamic> _summaryResult(String text) =>
-      {'ok': true, 'result': text};
 
   void _onError(Object e) {
     connected = false;

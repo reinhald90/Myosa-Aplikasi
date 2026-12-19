@@ -94,6 +94,44 @@ class _DeviceScreenState extends State<DeviceScreen> {
         ),
         const SizedBox(height: 12),
         Panel(
+          accentBorder: !s.notifRunning,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    s.notifRunning ? Icons.notifications_active_rounded : Icons.notifications_off_rounded,
+                    size: 18,
+                    color: s.notifRunning ? Ag.sage : Ag.clay,
+                  ),
+                  const SizedBox(width: 9),
+                  const Text('Baca Notifikasi',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                  const Spacer(),
+                  Tag(s.notifRunning ? 'AKTIF' : 'BELUM AKTIF',
+                      color: s.notifRunning ? Ag.sage : Ag.clay),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                s.notifRunning
+                    ? 'Agent bisa membaca ringkasan notifikasi terakhir lewat aksi phone "notifications".'
+                    : 'Nyalakan izin akses notifikasi supaya agent bisa membaca ringkasan notifikasi terakhir.',
+                style: const TextStyle(fontSize: 12.5, color: Ag.dim, height: 1.5),
+              ),
+              const SizedBox(height: 12),
+              SolidButton(
+                label: s.notifEnabled ? 'Buka Pengaturan Notifikasi' : 'Nyalakan Izin Notifikasi',
+                icon: Icons.notifications_rounded,
+                tone: s.notifRunning ? BtnTone.ghost : BtnTone.accent,
+                onPressed: s.openNotificationSettings,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
