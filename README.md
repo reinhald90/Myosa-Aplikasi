@@ -1,131 +1,122 @@
-# Myosa Agent — Aplikasi Android + Backend terpisah
+# Myosa Agent — Android + Backend
 
-Aplikasi Dart/Flutter (Android) dengan backend Python/FastAPI yang berdiri sendiri.
-Tampilan bertema **Antigravity**: gelap, kaca, aksen violet→cyan.
+Aplikasi Android Myosa Agent (Flutter) dengan backend FastAPI yang sudah ada di
+server ini. Dokumen ini menjelaskan instalasi, arsitektur, dan batas nyata.
 
-## Struktur
+## Arsitektur
 
 ```
-myosa-app/
-├── backend/                 # server, TIDAK ikut ke dalam APK
-│   ├── main.py              # FastAPI: auth token, provider, model, file, terminal, WS chat
-│   ├── engine.py            # agent loop + tool (bash, ls, read, write, edit, grep, mkdir, cd)
-│   ├── requirements.txt
-│   ├── install-backend.sh   # pasang backend di VPS baru (systemd)
-│   ├── mock_provider.py     # provider tiruan untuk uji tanpa API key
-│   ├── uji_backend.py       # uji endpoint + WebSocket
-│   └── uji_alur.py          # uji alur izin tool (setuju vs tolak)
-└── app/                     # Flutter (Android)
-    ├── lib/
-    │   ├── main.dart          # shell 5 tab, glow latar
-    │   ├── theme.dart         # palet + komponen Antigravity
-    │   ├── api.dart           # ServerConfig + klien REST (alamat bisa diganti)
-    │   ├── chat_controller.dart
-    │   ├── chat_screen.dart   # streaming + kartu izin tool
-    │   ├── files_screen.dart  # jelajah, baca, unggah, unduh, folder baru
-    │   ├── terminal_screen.dart
-    │   ├── provider_screen.dart  # pasang provider sendiri + ambil model
-    │   └── server_screen.dart    # alamat backend, token, pindah VPS
-    └── android/app/src/main/AndroidManifest.xml   # INTERNET + cleartext
+Aplikasi Android (Flutter)
+   ├── WS /ws/chat   → chat + agent loop (streaming)
+   ├── WS /ws/phone  → kanal perangkat (Termux:API + aksesibilitas)
+   └── REST /api/*   → files, settings, doctor, team, usage, logs
+        ↓
+Backend FastAPI (myosa-backend.service, 127.0.0.1:8787)
+        ↓
+Myosa Agent engine (engine.py, features.py)
+        ↓
+Provider AI (OpenAI-compatible)
 ```
 
-## Cara pakai
+Perangkat:
 
-### 1. Jalankan backend (di VPS)
+```
+Agent tool `phone` → backend BRIDGE → WS /ws/phone → Termux:API → HP
+```
+
+## Instalasi Android
+
+1. Pasang APK `myosa-agent.apk` (release).
+2. Buka tab **SERVER**, isi URL backend (`http://host:8787`) dan token
+   (`~/.myosa-app/token.txt` di server), tekan **Simpan & sambung**.
+3. Buka tab **MODEL**, pilih provider dan model.
+4. Selesai. Chat langsung memakai backend nyata.
+
+### Kendali HP (Termux)
+
+1. Pasang **Termux** (F-Droid) dan **Termux:API**, lalu `pkg install termux-api`.
+2. Beri izin `com.termux.permission.RUN_COMMAND` ke Myosa Agent.
+3. Tab **PHONE** → **Izin Termux** sampai status SIAP.
+4. Izin runtime (kamera/lokasi/kontak/SMS) diminta saat preset pertama dipakai.
+5. Aksi sensitif butuh toggle **Izinkan aksi sensitif**.
+
+Preset yang tersedia (whitelist 19, tidak ada shell bebas):
+`device_info, battery, storage, network, sensors, sensor, audio_info,
+toast, vibrate, notification, tts, clipboard_get, clipboard_set,
+camera_photo, location, contacts, sms_list, termux_bash, termux_sh`
+
+`termux_bash`/`termux_sh` hanya dipakai untuk backend sekunder dan tetap
+preset tetap (bukan perintah bebas dari agent).
+
+## Tab aplikasi
+
+| Tab | Isi |
+|---|---|
+| CHAT | Workspace utama: streaming, markdown, blok kode + salin, kartu tool, kartu izin |
+| AGENT | Mode kerja (6), izin L0–L3, kedalaman berpikir, tim 6 agen, Doctor, Shield, catatan |
+| FILES | Explorer, baca/tulis, unggah/unduh |
+| TERM | Terminal fungsional ke backend |
+| PHONE | Termux bridge, preset, izin, setelan aksesibilitas, log perintah |
+| MODEL | Provider: tambah/ubah/hapus, API key, model |
+| SERVER | Koneksi, monitoring nyata, failover, backend sekunder, layanan, log |
+
+## Backend
 
 ```bash
-cd myosa-app/backend
-sudo bash install-backend.sh
+systemctl status myosa-backend
+systemctl restart myosa-backend
+curl -s http://127.0.0.1:8787/health
 ```
 
-Skrip itu membuat venv, memasang dependensi, mendaftarkan service
-`myosa-backend` di systemd, lalu mencetak token.
+Endpoint utama: `/health`, `/api/info`, `/api/usage`, `/api/doctor`,
+`/api/shield`, `/api/settings`, `/api/notes`, `/api/team`, `/api/services`,
+`/api/logs`, `/api/files/*`, `/api/device`, `/api/provider`, `/api/models`.
+WebSocket: `/ws/chat`, `/ws/phone`, `/ws/device`.
 
-Backend **hanya bind ke 127.0.0.1** (tidak terbuka ke internet). Pilih satu cara akses:
+Semua endpoint (kecuali `/health`) butuh header `X-Token`.
 
-| Cara | Cocok untuk | Catatan |
-|---|---|---|
-| SSH tunnel dari HP (Termius) | cepat, aman | `ssh -L 8787:127.0.0.1:8787 root@IP_VPS`, lalu app pakai `http://127.0.0.1:8787` |
-| WireGuard / Tailscale | dipakai harian | pakai IP privat VPS:8787 |
-| Reverse proxy HTTPS (nginx) | paling praktis | domain + sertifikat, proxy ke 127.0.0.1:8787 |
+## Izin L0–L3
 
-### 2. Pasang APK
+| Level | Arti |
+|---|---|
+| L0 BACA | hanya perintah/perkakas baca-saja |
+| L1 NORMAL | tanya sebelum perintah tidak aman (bawaan) |
+| L2 LEBAR | perubahan tanpa tanya, kecuali aturan keras |
+| L3 PENUH | termasuk kontrol infrastruktur (pkg, layanan, docker, blokir IP) |
 
-`app-release.apk` (22 MB) — `com.myosa.myosa_app`, label **Myosa Agent**.
+Aturan keras (blokir permanen, tidak bisa dibuka izin apa pun): hapus root/home,
+format disk, matikan server, matikan SSH/firewall, hapus akun, hapus log.
 
-### 3. Isi aplikasi
+## Backend sekunder + failover
 
-1. Tab **Server** → alamat backend + token (`~/.myosa-app/token.txt`) + ID sesi → **Simpan & Uji**
-2. Tab **Provider** → nama, Base URL OpenAI-compatible, API key → **Ambil model** → pilih model
-3. Tab **Chat** → mulai perintah
+- Tab **SERVER** → **backend sekunder**: isi URL (`http://127.0.0.1:8788`)
+  dan port, lalu **Install** (membuat venv + paket di Termux), **Start**, **Stop**.
+- Failover otomatis: pemeriksaan tiap 20 detik; pindah setelah **2 kegagalan
+  berturut** dan sekunder sehat; kembali ke utama saat utama pulih.
+- Failover **ditunda** kalau agent sedang bekerja atau ada izin menggantung.
+- Android dapat menghentikan proses background kapan saja. Aplikasi hanya
+  melaporkan status yang benar-benar terbaca; server sekunder tidak dijamin
+  hidup terus.
 
-## Pindah VPS
-
-Backend terpisah total dari aplikasi. Langkahnya:
-
-1. Pasang backend di VPS baru: `sudo bash install-backend.sh`
-2. Di aplikasi, tab **Server**, ganti alamat → **Simpan & Uji**
-
-APK tidak perlu dibangun ulang. Konfigurasi provider (base URL, key, model) juga
-disimpan di backend, jadi ikut pindah bila folder `~/.myosa-app` ikut disalin.
-
-## Fitur UI (v1.1)
-
-- Papan ketik baru: chip model (ketuk → daftar model dari provider) dan chip sesi
-  (ketuk → buat sesi baru), kotak input melengkung, tombol kirim gradien, tombol stop.
-- Pratinjau diff sebelum menyetujui `write_file` / `edit_file` (hijau tambah, merah hapus).
-- Kartu tool bisa diketuk untuk membuka keluaran penuh; tombol gulir-ke-bawah otomatis.
-- Palet Antigravity: violet→cyan di atas latar aurora, panel kaca, navbar pil gradien.
-
-## Keamanan
-
-- Token acak wajib di setiap request (`X-Token` atau `?token=` untuk unduhan).
-- Tool yang mengubah sistem **menunggu izin user** di layar HP.
-  Tool baca-saja (`ls`, `read_file`, `grep`) boleh otomatis.
-- API key provider tidak pernah dikirim balik ke aplikasi; aplikasi hanya menerima versi tersamarkan.
-- Konfigurasi disimpan `chmod 600` di `~/.myosa-app/config.json`.
-
-## Kendali HP (v1.2)
-
-Agent bisa mengendalikan HP Android lewat **AccessibilityService**, selalu dengan izin.
-
-1. Tab **HP** → **Nyalakan Layanan** → di Pengaturan Aksesibilitas Android, nyalakan **Myosa Agent**.
-2. Kembali ke aplikasi, tab **HP** → **Sambungkan HP** (kanal `WS /ws/device` ke backend).
-3. Di tab **Chat**, minta misalnya: *"buka WhatsApp, cari chat Budi, kirim halo"*.
-   Setiap aksi yang mengubah HP muncul sebagai kartu izin; `dump`/`find` (baca layar) berjalan otomatis.
-
-Tool agent: `phone` dengan aksi `dump`, `find`, `tap`, `long_press`, `swipe`, `scroll`,
-`input_text`, `key`, `open_app`, `notifications`. Pola wajib: `dump` dulu untuk tahu koordinat.
-
-Berkas terkait:
-- `backend/device.py` — jembatan WS + timeout 30s + satu perangkat aktif
-- `backend/uji_device.py`, `backend/uji_izin_phone.py` — bukti bridge & aturan izin
-- `app/lib/device_service.dart`, `app/lib/device_screen.dart` — klien kanal HP + tab HP
-- `app/android/.../MyosaAccessibilityService.kt` — dump UI, gestur, set-text, aksi global
-- `app/android/.../MainActivity.kt` — MethodChannel `myosa/device`
-
-### Baca notifikasi (v1.3)
-
-`phone notifications [text=...]` kini membaca isi notifikasi sungguhan lewat
-`MyosaNotificationService` (NotificationListenerService, simpan 40 notifikasi terakhir di memori,
-terbaru dulu).
-
-1. Tab **HP** → panel **Baca Notifikasi** → **Nyalakan Izin Notifikasi** → nyalakan **Myosa Agent**.
-2. Kembali ke app → **Chat**: *"apa saja notifikasi terakhir?"* atau *"ada notifikasi dari Budi?"*.
-
-Tanpa izin, jawabannya ERROR yang jelas, bukan data karangan. Membaca notifikasi tidak minta kartu
-izin (sama seperti `dump`/`find`): hanya membaca.
-
-Batas jujur: riwayat notifikasi hanya di memori, hilang saat proses app dimatikan.
-Layar terkunci membatasi gestur — Android tidak mengizinkannya.
-
-## Uji yang sudah dijalankan
+## Uji
 
 ```bash
 cd backend
-.venv/bin/python uji_backend.py   # auth 401, daftar file, /api/run, WebSocket
-.venv/bin/python mock_provider.py 8999 &   # provider tiruan
-.venv/bin/python uji_alur.py      # izin "setuju" menjalankan bash, "tolak" tidak
-.venv/bin/python uji_device.py    # /ws/device: token salah ditolak, perintah sampai, HP putus
-.venv/bin/python uji_izin_phone.py  # dump otomatis, tap wajib izin, tanpa HP = ERROR jelas
+./.venv/bin/python uji_integrasi.py    # auth, settings, WS, device, logs
+./.venv/bin/python uji_jembatan.py     # kanal HP + whitelist preset
+./.venv/bin/python uji_engine.py       # 10 tool server + penolakan input buruk
+./.venv/bin/python uji_agent_nyata.py  # agent nyata lewat provider
+./.venv/bin/python uji_features.py     # hard rules, izin, doctor, shield
+./.venv/bin/python uji_team.py         # 6 sub-agen paralel
+
+cd ../app
+flutter analyze && flutter test
+flutter build apk --release
 ```
+
+## Batas yang perlu diketahui
+
+- Eksekusi Termux:API **belum diuji di HP fisik** (server ini tanpa perangkat).
+- Backend sekunder di Termux **belum diuji di HP fisik**.
+- `docker_ps` melaporkan "docker tidak terpasang" bila docker memang tidak ada.
+- `ssh`/`scp` hanya untuk host yang terdaftar di `~/.myosa/config.json`.

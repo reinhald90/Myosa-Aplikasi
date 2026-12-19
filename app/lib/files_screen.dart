@@ -139,7 +139,7 @@ class _FilesScreenState extends State<FilesScreen> {
         isScrollControlled: true,
         backgroundColor: Ag.panel,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(8)),
         ),
         builder: (_) => DraggableScrollableSheet(
           expand: false,
@@ -171,7 +171,7 @@ class _FilesScreenState extends State<FilesScreen> {
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: Ag.bg,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(6),
                       border: Border.all(color: Ag.line),
                     ),
                     child: SingleChildScrollView(

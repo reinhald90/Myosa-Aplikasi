@@ -19,7 +19,9 @@ import asyncio
 import json
 import os
 import platform
+import re
 import secrets
+import shlex
 import socket
 import subprocess
 import time
@@ -34,6 +36,8 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel, Field
 
 import engine
+import features
+import history
 from device import BRIDGE
 
 APP_NAME = "Myosa App Backend"
@@ -73,6 +77,8 @@ def save_cfg(cfg: dict) -> None:
 
 
 CFG = load_cfg()
+# Dipakai tool doctor di engine supaya health check memakai konfigurasi nyata.
+engine.CFG_FOR_DOCTOR = CFG
 
 
 def get_token() -> str:
@@ -159,6 +165,18 @@ class RunIn(BaseModel):
 
 
 app = FastAPI(title=APP_NAME, version=VERSION)
+
+# Klien web (Flutter web / browser) butuh CORS. Token tetap wajib di setiap
+# endpoint, jadi mengizinkan origin tidak membuka akses tanpa kredensial.
+from fastapi.middleware.cors import CORSMiddleware
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 # --------------------------------------------------------------------- endpoint
@@ -292,24 +310,264 @@ async def refresh_models() -> dict:
 # ---- sesi ----
 
 @app.get("/api/sessions", dependencies=[Depends(auth)])
-def sessions() -> dict:
-    return {"sessions": [
-        {"id": s.id, "workdir": s.workdir, "messages": len(s.messages)}
-        for s in SESSIONS.values()
-    ]}
+def sessions(q: str = Query(default=""), limit: int = Query(default=50, ge=1, le=200)) -> dict:
+    """Daftar percakapan tersimpan (persisten di ~/.myosa-app/sessions)."""
+    rows = history.list_summaries(q, limit)
+    return {"sessions": rows, "count": len(rows), "query": q}
 
 
 @app.post("/api/sessions", dependencies=[Depends(auth)])
-def new_session() -> dict:
-    sid = uuid.uuid4().hex[:12]
+def new_session(title: str = Query(default="")) -> dict:
+    sid = history.new_id()
+    rec = history.create(sid)
+    if title.strip():
+        rec = history.rename(sid, title) or rec
     s = get_session(sid)
-    return {"id": s.id, "workdir": s.workdir}
+    return {"id": s.id, "title": rec.get("title"), "workdir": s.workdir}
+
+
+@app.get("/api/sessions/{sid}", dependencies=[Depends(auth)])
+def session_detail(sid: str) -> dict:
+    """Buka satu percakapan: pesan lengkap + pengaturan sesi."""
+    rec = history.load(sid)
+    if not rec:
+        raise HTTPException(status_code=404, detail="percakapan tidak ada")
+    s = get_session(sid)
+    # muat konteks ke sesi runtime supaya lanjut tanpa kehilangan riwayat
+    if not s.messages:
+        s.messages = [m for m in rec.get("messages", [])
+                      if m.get("role") in ("user", "assistant")]
+        s.mode = rec.get("mode", s.mode)
+        s.perm = int(rec.get("perm", s.perm))
+        s.deep = rec.get("deep", s.deep)
+    visible = [{"role": m.get("role"), "content": m.get("content") or ""}
+               for m in rec.get("messages", [])
+               if m.get("role") in ("user", "assistant") and (m.get("content") or "").strip()]
+    return {
+        "id": rec["id"], "title": rec.get("title"), "messages": visible,
+        "mode": s.mode, "perm": s.perm, "deep": s.deep,
+        "created": rec.get("created"), "updated": rec.get("updated"),
+    }
+
+
+@app.patch("/api/sessions/{sid}", dependencies=[Depends(auth)])
+def rename_session(sid: str, title: str = Query(...)) -> dict:
+    rec = history.rename(sid, title)
+    if not rec:
+        raise HTTPException(status_code=404, detail="percakapan tidak ada")
+    return {"ok": True, "id": rec["id"], "title": rec["title"]}
 
 
 @app.delete("/api/sessions/{sid}", dependencies=[Depends(auth)])
 def del_session(sid: str) -> dict:
+    existed = history.delete(sid)
     SESSIONS.pop(sid, None)
-    return {"ok": True}
+    return {"ok": True, "deleted": existed}
+
+
+# ---- mode, izin, kedalaman berpikir ----
+
+class SettingsIn(BaseModel):
+    mode: str | None = None
+    perm: int | None = Field(default=None, ge=0, le=3)
+    deep: str | None = None
+    session_id: str = "default"
+
+
+@app.get("/api/settings", dependencies=[Depends(auth)])
+def get_settings(session_id: str = Query(default="default")) -> dict:
+    s = get_session(session_id)
+    return {
+        "session_id": s.id,
+        "mode": s.mode,
+        "perm": s.perm,
+        "deep": s.deep,
+        "modes": features.MODE_INFO,
+        "perm_levels": {str(k): {"name": v[0], "desc": v[1]}
+                        for k, v in features.PERM_LEVELS.items()},
+        "depths": ["normal", "dalam", "ekstrem"],
+        "workdir": s.workdir,
+        "messages": len(s.messages),
+    }
+
+
+@app.put("/api/settings", dependencies=[Depends(auth)])
+def set_settings(body: SettingsIn) -> dict:
+    s = get_session(body.session_id)
+    if body.mode is not None:
+        if body.mode not in features.MODE_INFO:
+            raise HTTPException(status_code=400, detail="mode tidak dikenal")
+        s.mode = body.mode
+    if body.perm is not None:
+        s.perm = int(body.perm)
+    if body.deep is not None:
+        if body.deep not in ("normal", "dalam", "ekstrem"):
+            raise HTTPException(status_code=400, detail="kedalaman tidak dikenal")
+        s.deep = body.deep
+    return {"ok": True, "mode": s.mode, "perm": s.perm, "deep": s.deep}
+
+
+# ---- doctor, shield, catatan, ekspor ----
+
+@app.get("/api/usage", dependencies=[Depends(auth)])
+def usage() -> dict:
+    """Pemakaian server nyata (baca /proc & df), dipakai tab Server."""
+    def read(path: str, default: str = "") -> str:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return f.read().strip()
+        except OSError:
+            return default
+
+    meminfo = read("/proc/meminfo")
+    total = used = 0
+    for line in meminfo.splitlines():
+        if line.startswith("MemTotal:"):
+            total = int(line.split()[1]) // 1024
+        elif line.startswith("MemAvailable:"):
+            avail = int(line.split()[1]) // 1024
+            used = max(0, total - avail)
+    disk = os.statvfs("/")
+    disk_total = disk.f_blocks * disk.f_frsize
+    disk_free = disk.f_bavail * disk.f_frsize
+    return {
+        "host": socket.gethostname(),
+        "os": platform.platform(),
+        "kernel": platform.release(),
+        "uptime": f"{int(float(read('/proc/uptime', '0').split()[0]) // 3600)} jam",
+        "load": " ".join(read("/proc/loadavg").split()[:3]),
+        "cpu": os.cpu_count() or 0,
+        "mem_used": used,
+        "mem_total": total,
+        "disk_used": f"{(disk_total - disk_free) / 2**30:.1f}G",
+        "disk_total": f"{disk_total / 2**30:.0f}G",
+        "pid": os.getpid(),
+    }
+
+
+@app.get("/api/doctor", dependencies=[Depends(auth)])
+def doctor() -> dict:
+    return features.doctor(CFG)
+
+
+@app.get("/api/shield", dependencies=[Depends(auth)])
+def shield() -> dict:
+    return features.shield_state()
+
+
+@app.get("/api/services", dependencies=[Depends(auth)])
+def services(name: str = Query(...)) -> dict:
+    """Status satu service systemd (baca nyata, bukan tebakan)."""
+    if not re.fullmatch(r"[A-Za-z0-9@._-]{1,80}", name):
+        raise HTTPException(status_code=400, detail="nama service tidak valid")
+    def run(cmd: str) -> str:
+        try:
+            p = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=8)
+            return (p.stdout or "").strip()
+        except Exception:
+            return ""
+
+    return {
+        "name": name,
+        "active": run(f"systemctl is-active {name}") or "unknown",
+        "enabled": run(f"systemctl is-enabled {name}") or "unknown",
+    }
+
+
+@app.get("/api/logs", dependencies=[Depends(auth)])
+def logs(service: str = Query(default=""), file: str = Query(default=""),
+         lines: int = Query(default=40, ge=1, le=200)) -> dict:
+    """Tail log service (journalctl) atau file di /var/log."""
+    if service:
+        if not re.fullmatch(r"[A-Za-z0-9@._-]{1,80}", service):
+            raise HTTPException(status_code=400, detail="nama service tidak valid")
+        cmd = f"journalctl -u {service} -n {lines} --no-pager 2>&1 | tail -{lines}"
+    elif file:
+        real = os.path.realpath(file)
+        if not real.startswith("/var/log/"):
+            raise HTTPException(status_code=400, detail="file harus di /var/log")
+        cmd = f"tail -n {lines} {shlex.quote(real)}"
+    else:
+        raise HTTPException(status_code=400, detail="isi service atau file")
+    try:
+        p = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=20)
+        return {"output": ((p.stdout or "") + (p.stderr or "")).strip(), "lines": lines}
+    except Exception as e:
+        return {"output": f"ERROR: {type(e).__name__}: {e}", "lines": 0}
+
+
+@app.get("/api/notes", dependencies=[Depends(auth)])
+def notes(limit: int = Query(default=15, ge=1, le=100)) -> dict:
+    return {"notes": features.note_list(limit)}
+
+
+class NoteIn(BaseModel):
+    text: str
+
+
+@app.post("/api/notes", dependencies=[Depends(auth)])
+def add_note(body: NoteIn) -> dict:
+    out = features.note_add(body.text)
+    return {"ok": out.startswith("OK"), "output": out}
+
+
+@app.post("/api/chat/export", dependencies=[Depends(auth)])
+def export_chat(body: SettingsIn) -> dict:
+    s = get_session(body.session_id)
+    if not s.messages:
+        raise HTTPException(status_code=400, detail="percakapan masih kosong")
+    path = features.export_chat(s.id, s.messages)
+    return {"ok": True, "path": path, "bytes": os.path.getsize(path)}
+
+
+# ---- tim 6 sub-agen ----
+
+class TeamIn(BaseModel):
+    tugas: str
+    session_id: str = "default"
+    instruksi: dict[str, str] = Field(default_factory=dict)
+
+
+@app.post("/api/team", dependencies=[Depends(auth)])
+async def team_run(body: TeamIn) -> dict:
+    """Jalankan 6 peran paralel. Hasil = usulan, tidak mengubah file apa pun."""
+    if not body.tugas.strip():
+        raise HTTPException(status_code=400, detail="tugas kosong")
+    s = get_session(body.session_id)
+    model = CFG.get("provider", {}).get("model")
+    if not model:
+        raise HTTPException(status_code=400, detail="model belum dipilih")
+    client = make_client()
+    events: list[dict] = []
+
+    async def emit(ev: dict) -> None:
+        events.append(ev)
+
+    run = await features.run_team(client, model, body.tugas, body.instruksi, emit)
+    return {
+        "ok": True,
+        "tugas": run.tugas,
+        "elapsed": round((run.selesai or time.time()) - run.started, 1),
+        "roles": features.TEAM_ROLES,
+        "hasil": run.hasil,
+        "events": events,
+    }
+
+
+@app.get("/api/team/last", dependencies=[Depends(auth)])
+def team_last() -> dict:
+    if not features.TEAM_HISTORY:
+        return {"ok": True, "run": None}
+    run = features.TEAM_HISTORY[-1]
+    return {
+        "ok": True,
+        "run": {
+            "tugas": run.tugas,
+            "elapsed": round((run.selesai or time.time()) - run.started, 1),
+            "roles": features.TEAM_ROLES,
+            "hasil": run.hasil,
+        },
+    }
 
 
 # ---- chat (non-stream, cadangan) ----
@@ -461,7 +719,10 @@ async def ws_chat(ws: WebSocket, token: str = Query(default=""),
         return
     await ws.accept()
     s = get_session(session_id)
-    await ws.send_json({"type": "ready", "session_id": s.id, "workdir": s.workdir})
+    await ws.send_json({"type": "ready", "session_id": s.id, "workdir": s.workdir,
+                        "model": CFG.get("provider", {}).get("model", ""),
+                        "provider": CFG.get("provider", {}).get("name", ""),
+                        "mode": s.mode, "perm": s.perm, "deep": s.deep})
 
     send_lock = asyncio.Lock()
     agent_task: asyncio.Task | None = None
@@ -515,13 +776,49 @@ async def ws_chat(ws: WebSocket, token: str = Query(default=""),
             s.messages.append({"role": "user", "content": text})
             await ws.send_json({"type": "user_ack"})
 
+            # Simpan pesan user ke riwayat persisten (dibuat bila belum ada).
+            try:
+                rec = history.load(s.id)
+                if rec is None:
+                    rec = history.create(s.id, mode=s.mode, perm=s.perm, deep=s.deep)
+                history.append_messages(s.id, [{"role": "user", "content": text}],
+                                        title_seed=text)
+                await ws.send_json({"type": "session", "id": s.id,
+                                    "title": rec.get("title") or history.title_from(text)})
+            except OSError:
+                pass
+
             # Jalankan agent di task terpisah supaya loop ini tetap bisa menerima
             # pesan "approve" saat agent sedang menunggu izin tool.
             if agent_task and not agent_task.done():
                 await ws.send_json({"type": "error", "message": "Masih ada tugas berjalan. Tunggu atau tekan Stop."})
                 continue
+
+            async def emit_and_save(ev: dict, _s=s) -> None:
+                """Teruskan event ke klien; simpan jawaban assistant saat giliran selesai."""
+                await emit(ev)
+                if ev.get("type") != "done":
+                    return
+                try:
+                    rec = history.load(_s.id)
+                    if rec is None:
+                        return
+                    msgs = rec.get("messages") or []
+                    # pesan assistant terakhir ada di akhir riwayat runtime
+                    tail = [m for m in _s.messages if m.get("role") == "assistant"
+                            and (m.get("content") or "").strip()]
+                    if tail:
+                        last = tail[-1]
+                        already = bool(msgs) and msgs[-1].get("role") == "assistant" \
+                            and msgs[-1].get("content") == last.get("content")
+                        if not already:
+                            history.append_messages(_s.id, [{
+                                "role": "assistant", "content": last.get("content") or ""}])
+                except OSError:
+                    pass
+
             agent_task = asyncio.create_task(
-                engine.run_turn(client, model, s, emit, APPROVALS)
+                engine.run_turn(client, model, s, emit_and_save, APPROVALS)
             )
     except WebSocketDisconnect:
         return
@@ -535,7 +832,7 @@ async def ws_chat(ws: WebSocket, token: str = Query(default=""),
 
 @app.get("/api/device", dependencies=[Depends(auth)])
 def device_status() -> dict:
-    return BRIDGE.status()
+    return BRIDGE.describe()
 
 
 class DeviceRunIn(BaseModel):
@@ -569,9 +866,10 @@ async def ws_device(ws: WebSocket, token: str = Query(default="")) -> None:
         await ws.close(code=4401)
         return
     await ws.accept()
-    await BRIDGE.attach(ws)
+    await BRIDGE.attach(ws, channel="device")
     try:
-        await ws.send_json({"type": "hello", "server": APP_NAME, "version": VERSION})
+        await ws.send_json({"type": "hello", "server": APP_NAME, "version": VERSION,
+                            "channel": "device"})
         while True:
             data = await ws.receive_json()
             kind = data.get("type")
@@ -591,6 +889,38 @@ async def ws_device(ws: WebSocket, token: str = Query(default="")) -> None:
     finally:
         await BRIDGE.detach(ws)
 
+
+# ---- websocket kanal HP (terpisah dari kanal chat) ----
+@app.websocket("/ws/phone")
+async def ws_phone(ws: WebSocket, token: str = Query(default="")) -> None:
+    """Kanal perangkat versi mandiri. Aplikasi boleh pakai ini atau /ws/device.
+
+    Perangkat yang paling akhir menyambung menjadi perangkat aktif; semua
+    hasil perintah tetap dicocokkan lewat id, jadi tidak ada hasil nyasar.
+    """
+    if not secrets.compare_digest(token, TOKEN):
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    await BRIDGE.attach(ws, channel="phone")
+    try:
+        await ws.send_json({"type": "hello", "server": APP_NAME, "version": VERSION,
+                            "channel": "phone"})
+        while True:
+            data = await ws.receive_json()
+            kind = data.get("type")
+            if kind == "info":
+                BRIDGE.set_info(data.get("info") or {})
+            elif kind == "ping":
+                await ws.send_json({"type": "pong"})
+            elif kind == "result":
+                BRIDGE.resolve(str(data.get("id") or ""), data)
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+    finally:
+        await BRIDGE.detach(ws)
 
 @app.exception_handler(HTTPException)
 async def http_err(request, exc: HTTPException):

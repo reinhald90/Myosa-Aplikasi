@@ -20,6 +20,26 @@ from typing import Any
 
 DEVICE_TIMEOUT = 30.0
 
+# Preset Termux:API yang dikenal backend. Aplikasi Android hanya menjalankan
+# nama preset dari daftar ini — tidak ada shell bebas yang lewat.
+TERMUX_READ = {
+    "device_info", "battery", "storage", "network", "sensors", "sensor",
+    "audio_info",
+}
+TERMUX_ACT = {
+    "toast", "vibrate", "notification", "tts", "clipboard_get", "clipboard_set",
+    "camera_photo", "location", "contacts", "sms_list",
+    # backend sekunder punya skrip sendiri; tetap preset tetap (bukan shell bebas)
+    "termux_bash", "termux_sh",
+}
+TERMUX_PRESETS = TERMUX_READ | TERMUX_ACT
+
+# Aksi aksesibilitas (kendali layar) yang sudah ada.
+A11Y_ACTIONS = {
+    "dump", "find", "tap", "long_press", "swipe", "scroll", "input_text",
+    "key", "notifications", "open_app",
+}
+
 
 class DeviceBridge:
     """Menyimpan satu koneksi WS perangkat dan mengelola permintaan/tanggapan."""
@@ -30,6 +50,15 @@ class DeviceBridge:
         self._lock = asyncio.Lock()
         self.info: dict[str, Any] = {}
         self.connected_at: float = 0.0
+        # kanal klien: "phone" (WS /ws/phone) atau "device" (WS /ws/device).
+        self.channel: str = ""
+
+    def describe(self) -> dict[str, Any]:
+        st = self.status()
+        st["channel"] = self.channel
+        st["presets"] = sorted(TERMUX_PRESETS)
+        st["a11y_actions"] = sorted(A11Y_ACTIONS)
+        return st
 
     # ---------------------------------------------------------------- status
 
@@ -47,10 +76,11 @@ class DeviceBridge:
 
     # ------------------------------------------------------------ koneksi
 
-    async def attach(self, ws: Any) -> None:
+    async def attach(self, ws: Any, channel: str = "phone") -> None:
         async with self._lock:
             old = self._ws
             self._ws = ws
+            self.channel = channel
             self.connected_at = time.time()
             self.info = {}
         if old is not None and old is not ws:
@@ -82,11 +112,21 @@ class DeviceBridge:
 
     # ------------------------------------------------------------ perintah
 
+    def supports(self, action: str) -> bool:
+        """True kalau aksi bisa dijalankan (aksesibilitas atau preset Termux)."""
+        if action in A11Y_ACTIONS:
+            return True
+        return action.startswith("termux:") and action[7:] in TERMUX_PRESETS
+
     async def run(self, action: str, args: dict, timeout: float = DEVICE_TIMEOUT) -> str:
         """Kirim satu perintah ke HP dan tunggu hasilnya. Selalu mengembalikan teks."""
         if not self.connected:
             return ("ERROR: HP tidak tersambung. Buka aplikasi Myosa Agent, tab HP, "
                     "lalu tekan 'Sambungkan HP'.")
+        if not self.supports(action):
+            return (f"ERROR: aksi '{action}' tidak dikenal. Pakai aksi aksesibilitas "
+                    f"({', '.join(sorted(A11Y_ACTIONS))}) atau preset Termux "
+                    f"dengan awalan 'termux:' ({', '.join(sorted(TERMUX_PRESETS))}).")
         cmd_id = uuid.uuid4().hex[:12]
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._pending[cmd_id] = fut

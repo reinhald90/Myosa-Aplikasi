@@ -1,17 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'agent_models.dart';
+import 'agent_screen.dart';
+import 'about_screen.dart';
 import 'api.dart';
 import 'chat_controller.dart';
 import 'chat_screen.dart';
 import 'device_screen.dart';
 import 'device_service.dart';
+import 'failover.dart';
 import 'files_screen.dart';
+import 'history_models.dart';
+import 'models.dart';
+import 'myosa_drawer.dart';
 import 'provider_screen.dart';
-import 'server_screen.dart';
+import 'secondary_screen.dart';
+import 'settings_screen.dart';
 import 'splash_screen.dart';
 import 'terminal_screen.dart';
 import 'theme.dart';
+import 'vps_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -48,11 +57,39 @@ class RootShell extends StatefulWidget {
 class _RootShellState extends State<RootShell> {
   final _chat = ChatController();
   final _device = DeviceService();
-  int _tab = 0;
+  final _scaffold = GlobalKey<ScaffoldState>();
+
   bool _siap = false;
   String _memuat = 'Menyiapkan…';
+  String _workdir = '';
 
-  static const _judul = ['Chat', 'Berkas', 'Terminal', 'HP', 'Provider', 'Server'];
+  /// Layar yang sedang tampil. Chat adalah layar utama, bukan tab.
+  NavTarget _view = NavTarget.newChat;
+
+  /// Deep link: `?view=settings` (dipakai QA/screenshot dan tautan langsung).
+  static NavTarget? _viewFromUri() {
+    final v = Uri.base.queryParameters['view'];
+    if (v == null || v.isEmpty) return null;
+    const map = {
+      'chat': NavTarget.newChat,
+      'agent': NavTarget.agent,
+      'files': NavTarget.files,
+      'terminal': NavTarget.terminal,
+      'phone': NavTarget.phone,
+      'vps': NavTarget.vps,
+      'server': NavTarget.vps,
+      'secondary': NavTarget.secondary,
+      'provider': NavTarget.provider,
+      'settings': NavTarget.settings,
+      'permissions': NavTarget.settings,
+      'about': NavTarget.about,
+    };
+    return map[v.toLowerCase()];
+  }
+
+  /// Sesi percakapan aktif (dipakai backend untuk konteks + riwayat).
+  String _sessionId = '';
+  String _sessionTitle = '';
 
   @override
   void initState() {
@@ -60,292 +97,287 @@ class _RootShellState extends State<RootShell> {
     _init();
   }
 
+  String get _sid => _sessionId.isEmpty ? 'default' : _sessionId;
+
   Future<void> _init() async {
     setState(() => _memuat = 'Memuat pengaturan…');
     await Api.instance.load();
+    await FailoverManager.instance.load();
+    await SecondaryBackend.instance.load();
 
     if (Api.instance.cfg.isReady) {
-      setState(() => _memuat = 'Menghubungkan ke server…');
+      setState(() => _memuat = 'Connecting to VPS...');
+      _sessionId = Api.instance.cfg.sessionId;
+
+      // Pakai percakapan terakhir dari backend bila ada.
+      try {
+        final rows = await HistoryApi.instance.list();
+        if (rows.isNotEmpty) {
+          _sessionId = rows.first.id;
+          _sessionTitle = rows.first.title;
+        } else {
+          _sessionId = await HistoryApi.instance.create();
+        }
+        await Api.instance.saveConnection(sessionId: _sessionId);
+      } catch (_) {
+        // biarkan; chat baru dibuat saat pesan pertama dikirim
+      }
+
+      setState(() => _memuat = 'Authenticating...');
       await _chat.connect();
-      // kanal HP disambungkan paralel, tidak perlu ditunggu splash
+      setState(() => _memuat = 'Loading conversations...');
+      try {
+        await AgentSettings.instance.load(sessionId: _sid);
+      } catch (_) {}
+
       _device.refreshStatus();
       _device.connect();
-      // beri waktu singkat agar status koneksi terlihat stabil
-      await Future<void>.delayed(const Duration(milliseconds: 700));
+      _chat.addListener(_onChat);
+
+      FailoverManager.instance.canSwitch = _canSwitchBackend;
+      FailoverManager.instance.onSwitched = _reconnectAll;
+      FailoverManager.instance.startMonitor();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
     } else {
-      setState(() => _memuat = 'Belum ada server — buka tab Server');
-      await Future<void>.delayed(const Duration(milliseconds: 600));
-      _tab = 5;
+      setState(() => _memuat = 'Belum ada server — buka VPS Server');
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      _view = NavTarget.vps;
     }
 
-    if (mounted) setState(() => _siap = true);
+    if (mounted) {
+      final deep = _viewFromUri();
+      setState(() {
+        _siap = true;
+        if (deep != null) _view = deep;
+      });
+    }
+  }
+
+  void _onChat() {
+    if (!mounted) return;
+    FailoverManager.instance.busy = _chat.busy;
+    if (_chat.workdir != _workdir) setState(() => _workdir = _chat.workdir);
+  }
+
+  Future<bool> _canSwitchBackend() async {
+    if (_chat.busy) return false;
+    for (final b in _chat.bubbles) {
+      if (b.kind == BubbleKind.approval && b.pending) return false;
+    }
+    return true;
+  }
+
+  Future<void> _reconnectAll() async {
+    await _chat.connect();
+    _device.disconnect();
+    _device.connect();
+    try {
+      await AgentSettings.instance.load(sessionId: _sid);
+    } catch (_) {}
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _chat.removeListener(_onChat);
     _chat.dispose();
     _device.dispose();
+    FailoverManager.instance.stopMonitor();
     super.dispose();
   }
 
-  String _sessionId() => Api.instance.cfg.sessionId.isEmpty ? 'default' : Api.instance.cfg.sessionId;
+  Future<void> _newChat() async {
+    try {
+      final id = await HistoryApi.instance.create();
+      await Api.instance.saveConnection(sessionId: id);
+      setState(() {
+        _sessionId = id;
+        _sessionTitle = 'Percakapan baru';
+        _view = NavTarget.newChat;
+      });
+      await _chat.connect();
+      await _chat.reset();
+    } catch (e) {
+      _snack('Gagal buat percakapan: $e');
+    }
+  }
+
+  Future<void> _openSession(String id) async {
+    try {
+      final det = await HistoryApi.instance.open(id);
+      await Api.instance.saveConnection(sessionId: id);
+      setState(() {
+        _sessionId = id;
+        _sessionTitle = (det['title'] ?? 'Percakapan').toString();
+        _view = NavTarget.newChat;
+      });
+      await _chat.connect();
+      await _chat.reset();
+      final msgs = (det['messages'] as List? ?? []);
+      _chat.loadHistory(msgs
+          .map((m) => ChatMessage.fromJson((m as Map).cast<String, dynamic>()))
+          .toList());
+      try {
+        await AgentSettings.instance.load(sessionId: id);
+      } catch (_) {}
+    } catch (e) {
+      _snack('Gagal buka percakapan: $e');
+    }
+  }
+
+  void _snack(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  }
+
+  Future<void> _navigate(NavTarget t) async {
+    switch (t) {
+      case NavTarget.newChat:
+        await _newChat();
+        break;
+      case NavTarget.chatHistory:
+      case NavTarget.search:
+        // riwayat ada di dalam drawer; buka lagi agar mudah dicari
+        _scaffold.currentState?.openDrawer();
+        break;
+      case NavTarget.tools:
+        setState(() => _view = NavTarget.agent);
+        break;
+      case NavTarget.backendStatus:
+        setState(() => _view = NavTarget.vps);
+        break;
+      case NavTarget.settings:
+        setState(() => _view = NavTarget.settings);
+        break;
+      case NavTarget.permissions:
+        setState(() => _view = NavTarget.settings);
+        break;
+      default:
+        setState(() => _view = t);
+    }
+  }
+
+  /// Judul header untuk layar non-chat.
+  String _titleOf(NavTarget t) => switch (t) {
+        NavTarget.agent => 'Agent',
+        NavTarget.files => 'Files',
+        NavTarget.terminal => 'Terminal',
+        NavTarget.phone => 'Phone Control',
+        NavTarget.vps => 'VPS Server',
+        NavTarget.secondary => 'Secondary Backend',
+        NavTarget.provider => 'Provider & Models',
+        NavTarget.settings => 'Settings & Permissions',
+        NavTarget.about => 'About Myosa',
+        _ => 'Myosa',
+      };
 
   @override
   Widget build(BuildContext context) {
     if (!_siap) return SplashScreen(status: _memuat);
 
-    final body = switch (_tab) {
-      0 => ChatScreen(
-          controller: _chat,
-          onSessionChanged: () => setState(() {}),
-        ),
-      1 => FilesScreen(getSessionId: _sessionId),
-      2 => TerminalScreen(
-          getSessionId: _sessionId,
-          onWorkdirChanged: (p) => setState(() {}),
-        ),
-      3 => DeviceScreen(service: _device),
-      4 => ProviderScreen(onModelChanged: () => setState(() {})),
-      _ => ServerScreen(
-          controller: _chat,
-          onChanged: () => setState(() {}),
-        ),
-    };
+    final isChat = _view == NavTarget.newChat;
 
     return Scaffold(
+      key: _scaffold,
       backgroundColor: Ag.bg,
-      body: Stack(
-        children: [
-          const _AuroraBackground(),
-          SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                _TitleBar(
-                  title: _judul[_tab],
-                  model: Api.instance.model.isEmpty ? 'model belum dipilih' : Api.instance.model,
-                  connected: _chat.state == ConnState.online,
-                  status: _chat.statusText,
-                ),
-                Expanded(child: body),
-              ],
-            ),
-          ),
-        ],
+      drawer: MyosaDrawer(
+        onNavigate: _navigate,
+        onOpenSession: _openSession,
+        activeSessionId: _sid,
+        currentTitle: _sessionTitle,
       ),
-      bottomNavigationBar: _NavBar(
-        index: _tab,
-        onTap: (i) => setState(() => _tab = i),
+      body: SafeArea(
+        bottom: false,
+        child: isChat ? _chatView() : _paneView(),
       ),
     );
   }
-}
 
-/// Cahaya violet & cyan lembut di latar — memberi kedalaman khas Antigravity.
-class _AuroraBackground extends StatelessWidget {
-  const _AuroraBackground();
+  Widget _chatView() {
+    return ChatScreen(
+      controller: _chat,
+      onOpenDrawer: () => _scaffold.currentState?.openDrawer(),
+      onSessionChanged: _newChat,
+      activeSessionId: _sid,
+    );
+  }
 
-  @override
-  Widget build(BuildContext context) {
-    return Positioned.fill(
-      child: IgnorePointer(
-        child: Stack(
-          children: [
-            Positioned(
-              top: -140,
-              left: -90,
-              child: _Blob(color: Ag.violet.withOpacity(.22), size: 320),
-            ),
-            Positioned(
-              bottom: -120,
-              right: -110,
-              child: _Blob(color: Ag.cyan.withOpacity(.14), size: 300),
-            ),
-          ],
+  Widget _paneView() {
+    final body = switch (_view) {
+      NavTarget.agent => AgentScreen(sessionId: () => _sid),
+      NavTarget.files => FilesScreen(getSessionId: () => _sid),
+      NavTarget.terminal => TerminalScreen(
+          getSessionId: () => _sid,
+          onWorkdirChanged: (p) => setState(() => _workdir = p),
         ),
-      ),
+      NavTarget.phone => DeviceScreen(service: _device),
+      NavTarget.provider => ProviderScreen(onModelChanged: () => setState(() {})),
+      NavTarget.secondary => const SecondaryScreen(),
+      NavTarget.settings => const SettingsScreen(),
+      NavTarget.about => const AboutScreen(),
+      _ => VpsScreen(controller: _chat, onChanged: () => setState(() {})),
+    };
+
+    return Column(
+      children: [
+        _PaneHeader(
+          title: _titleOf(_view),
+          onMenu: () => _scaffold.currentState?.openDrawer(),
+          onBack: () => setState(() => _view = NavTarget.newChat),
+        ),
+        Expanded(child: body),
+      ],
     );
   }
 }
 
-class _Blob extends StatelessWidget {
-  const _Blob({required this.color, required this.size});
-  final Color color;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: RadialGradient(colors: [color, color.withOpacity(0)]),
-      ),
-    );
-  }
-}
-
-/// Bilah judul gaya aplikasi desktop: nama panel + indikator status.
-class _TitleBar extends StatelessWidget {
-  const _TitleBar({
+/// Header layar non-chat: hamburger, tombol kembali, judul.
+class _PaneHeader extends StatelessWidget {
+  const _PaneHeader({
     required this.title,
-    required this.model,
-    required this.connected,
-    required this.status,
+    required this.onMenu,
+    required this.onBack,
   });
 
   final String title;
-  final String model;
-  final bool connected;
-  final String status;
+  final VoidCallback onMenu;
+  final VoidCallback onBack;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 10, 14, 12),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       decoration: const BoxDecoration(
         color: Ag.bgRaised,
         border: Border(bottom: BorderSide(color: Ag.line)),
       ),
       child: Row(
         children: [
-          Container(
-            width: 30,
-            height: 30,
-            decoration: BoxDecoration(
-              color: Ag.panel,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Ag.lineHi),
-            ),
-            alignment: Alignment.center,
-            child: const Text(
-              'M',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Ag.accent),
-            ),
+          IconButton(
+            onPressed: onMenu,
+            icon: const Icon(Icons.menu, size: 20),
+            color: Ag.dim,
+            tooltip: 'Menu',
+            splashRadius: 18,
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
           ),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(title,
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: -.1)),
-              const SizedBox(height: 1),
-              Text(
-                model,
-                style: const TextStyle(fontSize: 10.5, color: Ag.dimmer, fontFamily: 'monospace'),
-              ),
-            ],
+          IconButton(
+            onPressed: onBack,
+            icon: const Icon(Icons.arrow_back, size: 18),
+            color: Ag.dim,
+            tooltip: 'Kembali ke chat',
+            splashRadius: 18,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
           ),
+          const SizedBox(width: 2),
+          Text(title,
+              style: const TextStyle(
+                  fontSize: 12.5, fontWeight: FontWeight.w600, color: Ag.text)),
           const Spacer(),
-          Tooltip(
-            message: status,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-              decoration: BoxDecoration(
-                color: Ag.panel,
-                borderRadius: BorderRadius.circular(7),
-                border: Border.all(color: Ag.line),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: connected ? Ag.sage : Ag.danger,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    connected ? 'terhubung' : 'terputus',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: connected ? Ag.sage : Ag.danger,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          Image.asset('assets/img/myosa_logo.png',
+              width: 18, filterQuality: FilterQuality.medium),
+          const SizedBox(width: 8),
         ],
-      ),
-    );
-  }
-}
-
-/// Navigasi bawah gaya tab aplikasi: ikon + label, penanda garis di atas.
-class _NavBar extends StatelessWidget {
-  const _NavBar({required this.index, required this.onTap});
-  final int index;
-  final void Function(int) onTap;
-
-  static const _items = [
-    (Icons.forum_outlined, Icons.forum, 'Chat'),
-    (Icons.folder_outlined, Icons.folder, 'Berkas'),
-    (Icons.terminal_outlined, Icons.terminal, 'Terminal'),
-    (Icons.phone_android_outlined, Icons.phone_android, 'HP'),
-    (Icons.tune_outlined, Icons.tune, 'Provider'),
-    (Icons.dns_outlined, Icons.dns, 'Server'),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Ag.bgRaised,
-        border: Border(top: BorderSide(color: Ag.line)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 58,
-          child: Row(
-            children: List.generate(_items.length, (i) {
-              final aktif = i == index;
-              final (iconOff, iconOn, label) = _items[i];
-              return Expanded(
-                child: InkWell(
-                  onTap: () => onTap(i),
-                  borderRadius: BorderRadius.circular(14),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-                        decoration: BoxDecoration(
-                          gradient: aktif ? Ag.gradSoft : null,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: aktif ? Ag.violet.withOpacity(.45) : Colors.transparent,
-                          ),
-                        ),
-                        child: Icon(
-                          aktif ? iconOn : iconOff,
-                          size: 20,
-                          color: aktif ? Ag.violet : Ag.dimmer,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: aktif ? FontWeight.w700 : FontWeight.w500,
-                          color: aktif ? Ag.text : Ag.dimmer,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }),
-          ),
-        ),
       ),
     );
   }

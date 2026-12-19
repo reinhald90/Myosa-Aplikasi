@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'api.dart';
+import 'termux_api.dart';
 
 /// Menyambungkan HP ke backend (`/ws/device`) dan menjalankan aksi yang diminta.
 ///
@@ -19,6 +20,7 @@ class DeviceService extends ChangeNotifier {
   bool a11yRunning = false;
   bool notifEnabled = false;
   bool notifRunning = false;
+  bool allowSensitive = false;
   String model = '';
   int androidSdk = 0;
   String statusText = 'Belum tersambung';
@@ -41,6 +43,7 @@ class DeviceService extends ChangeNotifier {
       notifRunning = r['notifRunning'] == true;
       model = (r['model'] ?? '').toString();
       androidSdk = (r['android'] as num?)?.toInt() ?? 0;
+      await TermuxApi.instance.refresh();
       notifyListeners();
     } catch (_) {
       // platform selain Android: biarkan nilai apa adanya
@@ -101,6 +104,8 @@ class DeviceService extends ChangeNotifier {
         'model': model,
         'android': androidSdk,
         'accessibility': a11yRunning,
+        'termux': TermuxApi.instance.installed,
+        'termux_ready': TermuxApi.instance.ready,
       },
     }));
   }
@@ -143,7 +148,9 @@ class DeviceService extends ChangeNotifier {
 
     Map<String, dynamic> res;
     try {
-      if (action == 'open_app') {
+      if (_isTermuxPreset(action)) {
+        res = await _runTermux(action, args);
+      } else if (action == 'open_app') {
         final r = await _channel.invokeMapMethod<String, dynamic>('openApp',
             {'package': args['package'] ?? ''});
         res = r ?? {'ok': false, 'error': 'tidak ada jawaban platform'};
@@ -164,6 +171,47 @@ class DeviceService extends ChangeNotifier {
       'result': res['result'],
       'error': res['error'],
     }));
+  }
+
+  /// Aksi `phone` dari agent yang dijalankan lewat Termux:API, bukan aksesibilitas.
+  static const _termuxPrefix = 'termux:';
+
+  bool _isTermuxPreset(String action) => action.startsWith(_termuxPrefix);
+
+  Future<Map<String, dynamic>> _runTermux(
+      String action, Map<String, dynamic> args) async {
+    final preset = action.substring(_termuxPrefix.length);
+    final extra = ((args['args'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .toList();
+    final r = await TermuxApi.instance.run(
+      preset,
+      args: extra,
+      allowSensitive: allowSensitive,
+      timeoutMs: ((args['timeout_ms'] as num?)?.toInt() ?? 20000).clamp(2000, 120000),
+    );
+    return {
+      'ok': r.ok,
+      'result': r.output,
+      'error': r.error ?? (r.ok ? null : r.stderr),
+    };
+  }
+
+  /// Preset Termux dijalankan langsung dari aplikasi (tombol di tab HP).
+  Future<TermuxResult> runTermux(String preset, {List<String> extra = const []}) async {
+    _addLog('termux: $preset');
+    final r = await TermuxApi.instance.run(
+      preset,
+      args: extra,
+      allowSensitive: allowSensitive,
+    );
+    _addLog('termux ${r.ok ? 'ok' : 'gagal'}: ${r.summary}');
+    return r;
+  }
+
+  void setAllowSensitive(bool v) {
+    allowSensitive = v;
+    notifyListeners();
   }
 
   void _onError(Object e) {

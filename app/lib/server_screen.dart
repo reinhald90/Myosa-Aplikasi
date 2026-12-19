@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import 'agent_models.dart';
 import 'api.dart';
 import 'chat_controller.dart';
+import 'failover.dart';
 import 'theme.dart';
 
-/// Pengaturan koneksi ke backend. Ini yang membuat pindah VPS cukup
-/// mengganti alamat di sini — tanpa build ulang aplikasi.
+/// Tab Server: koneksi backend, monitoring nyata, failover, backend sekunder,
+/// status layanan, dan log.
 class ServerScreen extends StatefulWidget {
-  const ServerScreen({super.key, required this.controller, required this.onChanged});
+  const ServerScreen({super.key, required this.controller, this.onChanged});
   final ChatController controller;
-  final VoidCallback onChanged;
+  final VoidCallback? onChanged;
 
   @override
   State<ServerScreen> createState() => _ServerScreenState();
@@ -19,322 +20,240 @@ class ServerScreen extends StatefulWidget {
 class _ServerScreenState extends State<ServerScreen> {
   final _url = TextEditingController();
   final _token = TextEditingController();
-  final _session = TextEditingController();
-
+  final _secondary = TextEditingController();
+  final _port = TextEditingController();
   bool _busy = false;
-  String? _msg;
-  bool _ok = true;
-  Map<String, dynamic>? _info;
-  Map<String, dynamic>? _sys;
+  String _msg = '';
+  ServerUsage? _usage;
+  List<Map<String, String>> _services = [];
+  String _log = '';
 
   @override
   void initState() {
     super.initState();
     _url.text = Api.instance.cfg.baseUrl;
     _token.text = Api.instance.cfg.token;
-    _session.text = Api.instance.cfg.sessionId;
-    if (Api.instance.cfg.isReady) _muatInfo();
+    FailoverManager.instance.addListener(_onFo);
+    SecondaryBackend.instance.addListener(_onFo);
+    _secondary.text = FailoverManager.instance.secondaryUrl;
+    _port.text = SecondaryBackend.instance.port.toString();
+    _refreshAll();
   }
 
   @override
   void dispose() {
+    FailoverManager.instance.removeListener(_onFo);
+    SecondaryBackend.instance.removeListener(_onFo);
     _url.dispose();
     _token.dispose();
-    _session.dispose();
+    _secondary.dispose();
+    _port.dispose();
     super.dispose();
   }
 
-  String _rapikan(String v) {
-    var s = v.trim();
-    if (s.isEmpty) return s;
-    if (!s.startsWith('http://') && !s.startsWith('https://')) s = 'http://$s';
-    return s.replaceAll(RegExp(r'/+$'), '');
+  void _onFo() {
+    if (mounted) setState(() {});
   }
 
-  Future<void> _simpanDanUji() async {
+  Future<void> _refreshAll() async {
+    await _loadUsage();
+    await _loadServices();
+  }
+
+  Future<void> _loadUsage() async {
+    try {
+      final r = await Api.instance.get('/api/usage');
+      if (!mounted) return;
+      setState(() => _usage = ServerUsage.fromJson(r));
+    } catch (_) {
+      if (mounted) setState(() => _usage = null);
+    }
+  }
+
+  Future<void> _loadServices() async {
+    const names = ['myosa-backend', 'nginx', 'caddy', 'ssh', 'fail2ban', 'ufw'];
+    final out = <Map<String, String>>[];
+    for (final n in names) {
+      try {
+        final r = await Api.instance.get('/api/services', {'name': n});
+        out.add({'name': n, 'state': (r['active'] ?? '?').toString()});
+      } catch (_) {
+        out.add({'name': n, 'state': 'tidak diketahui'});
+      }
+    }
+    if (mounted) setState(() => _services = out);
+  }
+
+  Future<void> _loadLog() async {
+    try {
+      final r = await Api.instance.get('/api/logs', {'service': 'myosa-backend', 'lines': '60'});
+      if (mounted) setState(() => _log = (r['output'] ?? '').toString());
+    } catch (e) {
+      if (mounted) setState(() => _log = 'ERROR: $e');
+    }
+  }
+
+  Future<void> _saveConnection() async {
     setState(() {
       _busy = true;
-      _msg = null;
+      _msg = '';
     });
-    try {
-      final url = _rapikan(_url.text);
-      if (url.isEmpty) throw 'Alamat server masih kosong.';
-      if (_token.text.trim().isEmpty) throw 'Token masih kosong.';
+    await Api.instance.saveConnection(baseUrl: _url.text, token: _token.text);
+    await FailoverManager.instance.save(primary: _url.text);
+    await widget.controller.connect();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _msg = 'Tersimpan. Menyambung ulang...';
+    });
+    await _refreshAll();
+    widget.onChanged?.call();
+  }
 
-      final sebelum = Api.instance.cfg.baseUrl;
-      final sebelumToken = Api.instance.cfg.token;
-      final sebelumSesi = Api.instance.cfg.sessionId;
-
-      await Api.instance.saveConnection(
-        baseUrl: url,
-        token: _token.text.trim(),
-        sessionId: _session.text.trim().isEmpty ? 'default' : _session.text.trim(),
-      );
-
-      final health = await Api.instance.get('/health');
-      if (health['ok'] != true) throw 'Server menjawab tetapi bukan backend Myosa.';
-
-      await _muatInfo();
-
-      if (sebelum != url || sebelumToken != _token.text.trim() || sebelumSesi != Api.instance.cfg.sessionId) {
-        await widget.controller.disconnect();
-        await widget.controller.connect();
-        widget.onChanged();
-      }
-
-      setState(() {
-        _msg = 'Tersambung ke ${health['app']} v${health['version'] ?? '?'} (${health['host']}).';
-        _ok = true;
-      });
-    } catch (e) {
-      setState(() {
-        _msg = '$e';
-        _ok = false;
-      });
-    } finally {
-      if (mounted) setState(() => _busy = false);
+  Future<void> _saveSecondary() async {
+    await FailoverManager.instance.save(secondary: _secondary.text);
+    final p = int.tryParse(_port.text.trim());
+    if (p != null && p > 1024 && p < 65535) {
+      await SecondaryBackend.instance.savePort(p);
     }
+    if (!mounted) return;
+    setState(() => _msg = 'Backend sekunder disimpan');
   }
 
-  Future<void> _muatInfo() async {
-    try {
-      final info = await Api.instance.get('/api/info');
-      final sys = await Api.instance.get('/api/system');
-      if (!mounted) return;
-      setState(() {
-        _info = info;
-        _sys = sys;
-      });
-    } catch (_) {
-      // diamkan; pesan utama sudah ditangani pemanggil
-    }
-  }
-
-  Future<void> _salinToken() async {
-    try {
-      final t = await _mintaToken();
-      if (t == null) return;
-      _token.text = t;
-      await Clipboard.setData(ClipboardData(text: t));
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Token disalin. Tekan "Simpan & Uji".')));
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-    }
-  }
-
-  Future<String?> _mintaToken() async {
-    final t = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: Ag.panel,
-        title: const Text('Token backend', style: TextStyle(fontSize: 16)),
-        content: TextField(
-          controller: t,
-          autofocus: true,
-          style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
-          decoration: const InputDecoration(hintText: 'tempel token…'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
-          TextButton(onPressed: () => Navigator.pop(context, t.text.trim()), child: const Text('Pakai')),
-        ],
-      ),
-    );
-  }
-
-  Widget _baris(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 7),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 86,
-            child: Text(label,
-                style: const TextStyle(fontSize: 11, color: Ag.dimmer, letterSpacing: .3)),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(fontSize: 11, color: Ag.dim, fontFamily: 'monospace', height: 1.4),
-            ),
-          ),
-        ],
-      ),
-    );
+  Future<void> _act(Future<String> Function() fn) async {
+    setState(() {
+      _busy = true;
+      _msg = '';
+    });
+    final m = await fn();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _msg = m;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final prov = (_info?['provider'] as Map?)?.cast<String, dynamic>() ?? {};
-    final mem = (_sys?['mem'] as Map?)?.cast<String, dynamic>() ?? {};
-    final disk = (_sys?['disk'] as Map?)?.cast<String, dynamic>() ?? {};
-    final load = (_sys?['load'] as List?) ?? [];
+    final fo = FailoverManager.instance;
+    final sec = SecondaryBackend.instance;
+    final u = _usage;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 24),
       children: [
+        // ------------------------------------------------ koneksi utama
         Panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SectionLabel('koneksi backend'),
+              const SectionLabel('backend utama', icon: Icons.dns_outlined),
               TextField(
                 controller: _url,
-                keyboardType: TextInputType.url,
-                decoration: const InputDecoration(
-                  labelText: 'Alamat server',
-                  hintText: 'http://167.71.223.167:8787',
-                  prefixIcon: Icon(Icons.dns_outlined, size: 18, color: Ag.dimmer),
-                ),
+                style: const TextStyle(fontFamily: Ag.mono, fontSize: 12),
+                decoration: const InputDecoration(hintText: 'http://host:8787'),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 6),
               TextField(
                 controller: _token,
-                obscureText: false,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                decoration: InputDecoration(
-                  labelText: 'Token',
-                  hintText: 'isi token dari token.txt server',
-                  prefixIcon: const Icon(Icons.key_rounded, size: 17, color: Ag.dimmer),
-                  suffixIcon: IconButton(
-                    onPressed: _salinToken,
-                    icon: const Icon(Icons.content_paste_rounded, size: 16, color: Ag.dimmer),
-                    tooltip: 'Tempel token',
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _session,
-                decoration: const InputDecoration(
-                  labelText: 'ID sesi',
-                  hintText: 'default',
-                  prefixIcon: Icon(Icons.tag_rounded, size: 17, color: Ag.dimmer),
-                ),
-              ),
-              const SizedBox(height: 14),
-              SolidButton(
-                label: 'Simpan & Uji',
-                icon: Icons.wifi_tethering_rounded,
-                busy: _busy,
-                expand: true,
-                onPressed: _simpanDanUji,
-              ),
-              if (_msg != null) ...[
-                const SizedBox(height: 11),
-                Text(_msg!,
-                    style: TextStyle(fontSize: 11.5, color: _ok ? Ag.sage : Ag.danger, height: 1.5)),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        Panel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SectionLabel('pindah vps'),
-              const Text(
-                'Backend bisa dipasang di VPS mana pun. Cukup ganti alamat di atas — '
-                'aplikasi tidak perlu dibangun ulang.',
-                style: TextStyle(fontSize: 12, color: Ag.dim, height: 1.55),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(11),
-                decoration: BoxDecoration(
-                  color: Ag.bg,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Ag.line),
-                ),
-                child: const Text(
-                  'cd /opt/myosa-backend\n'
-                  'python3 -m venv .venv && . .venv/bin/activate\n'
-                  'pip install -r requirements.txt\n'
-                  'uvicorn main:app --host 127.0.0.1 --port 8787\n'
-                  'cat ~/.myosa-app/token.txt   # salin token ke app',
-                  style: TextStyle(fontFamily: 'monospace', fontSize: 10.5, color: Ag.sage, height: 1.6),
-                ),
+                obscureText: true,
+                style: const TextStyle(fontFamily: Ag.mono, fontSize: 12),
+                decoration: const InputDecoration(hintText: 'token (X-Token)'),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Backend sengaja hanya bind ke 127.0.0.1. Untuk diakses dari HP, '
-                'pakai SSH tunnel, WireGuard/Tailscale, atau reverse proxy HTTPS.',
-                style: TextStyle(fontSize: 11, color: Ag.dimmer, height: 1.5),
+              SolidButton(
+                label: 'Simpan & sambung',
+                icon: Icons.link,
+                expand: true,
+                busy: _busy,
+                onPressed: _saveConnection,
               ),
+              if (_msg.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(_msg, style: const TextStyle(fontSize: 11, color: Ag.dim)),
+              ],
             ],
           ),
         ),
-        if (_info != null) ...[
-          const SizedBox(height: 14),
-          Panel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SectionLabel('status server'),
-                _baris('Host', (_info?['hostname'] ?? '-').toString()),
-                _baris('OS', (_info?['os'] ?? '-').toString()),
-                _baris('Folder', (_info?['workdir'] ?? '-').toString()),
-                _baris('Provider', '${prov['name'] ?? '-'} · ${prov['model'] ?? 'belum dipilih'}'),
-                _baris('API key', prov['has_key'] == true ? (prov['api_key_masked'] ?? 'tersimpan').toString() : 'belum diisi'),
-                if (mem.isNotEmpty)
-                  _baris('Memori', '${mem['available_mb'] ?? '?'} MB bebas dari ${mem['total_mb'] ?? '?'} MB'),
-                if (disk.isNotEmpty)
-                  _baris('Disk', '${disk['free_gb'] ?? '?'} GB bebas dari ${disk['total_gb'] ?? '?'} GB'),
-                if (load.isNotEmpty)
-                  _baris('Load', load.map((e) => (e as num).toStringAsFixed(2)).join(' · ')),
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: 14),
+        const SizedBox(height: 10),
+
+        // ------------------------------------------------ status nyata
         Panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SectionLabel('sesi'),
+              SectionLabel('status server', icon: Icons.monitor_heart_outlined,
+                  trailing: InkWell(
+                    onTap: _refreshAll,
+                    child: const Icon(Icons.refresh, size: 14, color: Ag.dimmer),
+                  )),
+              if (u == null)
+                const Text('Tidak bisa membaca /api/usage',
+                    style: TextStyle(fontSize: 11.5, color: Ag.danger))
+              else ...[
+                StatRow('Host', u.host),
+                StatRow('OS', u.os),
+                StatRow('Kernel', u.kernel),
+                StatRow('Uptime', u.uptime),
+                StatRow('Load', '${u.load}  ·  ${u.cpu} core'),
+                StatRow('Memori', '${u.memUsed}/${u.memTotal} MB'),
+                StatRow('Disk', '${u.diskUsed} / ${u.diskTotal}'),
+                const SizedBox(height: 6),
+                _Bar(label: 'mem', pct: u.memPct),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // ------------------------------------------------ failover
+        Panel(
+          accentBorder: fo.usingSecondary,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SectionLabel('failover', icon: Icons.swap_horiz,
+                  trailing: Tag(fo.usingSecondary ? 'SEKUNDER' : 'UTAMA',
+                      color: fo.usingSecondary ? Ag.clay : Ag.sage)),
+              _HealthRow(h: fo.lastPrimary, fallback: 'utama'),
+              _HealthRow(h: fo.lastSecondary, fallback: 'sekunder'),
+              const SizedBox(height: 6),
+              StatRow('Pemeriksaan', '${fo.checks}× · gagal berturut ${fo.failures}'),
+              StatRow('Kejadian', fo.lastEvent, valueColor: Ag.dimmer),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: fo.autoFailover,
+                onChanged: (v) => fo.save(auto: v),
+                title: const Text('Failover otomatis', style: TextStyle(fontSize: 12.5)),
+                subtitle: const Text(
+                  'pindah ke sekunder setelah 2 pemeriksaan gagal; tidak pindah saat agent bekerja',
+                  style: TextStyle(fontSize: 11, color: Ag.dimmer),
+                ),
+              ),
+              const SizedBox(height: 4),
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        await widget.controller.disconnect();
-                        await widget.controller.connect();
-                        widget.onChanged();
-                      },
-                      icon: const Icon(Icons.refresh_rounded, size: 16),
-                      label: const Text('Sambung ulang', style: TextStyle(fontSize: 12.5)),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: Ag.line),
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
+                    child: SolidButton(
+                      label: 'Periksa',
+                      icon: Icons.network_check,
+                      tone: BtnTone.ghost,
+                      onPressed: () => fo.tick(force: true),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 6),
                   Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        final id = DateTime.now().millisecondsSinceEpoch.toString().substring(7);
-                        _session.text = 'sesi-$id';
-                        await Api.instance.saveConnection(sessionId: _session.text);
-                        await widget.controller.disconnect();
+                    child: SolidButton(
+                      label: fo.usingSecondary ? 'Ke utama' : 'Ke sekunder',
+                      icon: Icons.swap_horiz,
+                      tone: BtnTone.ghost,
+                      onPressed: () => _act(() async {
+                        final m = await fo.switchTo(!fo.usingSecondary);
                         await widget.controller.connect();
-                        widget.onChanged();
-                      },
-                      icon: const Icon(Icons.add_rounded, size: 16),
-                      label: const Text('Sesi baru', style: TextStyle(fontSize: 12.5)),
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: Ag.line),
-                        padding: const EdgeInsets.symmetric(vertical: 13),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
+                        widget.onChanged?.call();
+                        return m;
+                      }),
                     ),
                   ),
                 ],
@@ -342,6 +261,243 @@ class _ServerScreenState extends State<ServerScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 10),
+
+        // ------------------------------------------------ sekunder
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SectionLabel('backend sekunder (Termux)',
+                  icon: Icons.phone_android,
+                  trailing: Tag(sec.installed ? 'TERPASANG' : 'BELUM',
+                      color: sec.installed ? Ag.sage : Ag.dimmer)),
+              TextField(
+                controller: _secondary,
+                style: const TextStyle(fontFamily: Ag.mono, fontSize: 12),
+                decoration: const InputDecoration(
+                  hintText: 'http://127.0.0.1:8788',
+                ),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  SizedBox(
+                    width: 96,
+                    child: TextField(
+                      controller: _port,
+                      keyboardType: TextInputType.number,
+                      style: const TextStyle(fontFamily: Ag.mono, fontSize: 12),
+                      decoration: const InputDecoration(hintText: 'port'),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: SolidButton(
+                      label: 'Simpan',
+                      tone: BtnTone.ghost,
+                      onPressed: _saveSecondary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Backend sekunder berjalan di dalam Termux pada HP. Android dapat '
+                'menghentikan proses background kapan saja; aplikasi hanya melaporkan '
+                'status yang benar-benar terbaca, bukan menjanjikan server selalu hidup.',
+                style: TextStyle(fontSize: 11, color: Ag.dimmer, height: 1.45),
+              ),
+              const SizedBox(height: 8),
+              StatRow('Status', sec.status),
+              if (sec.log.isNotEmpty)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 90),
+                  child: SingleChildScrollView(
+                    child: Text(sec.log,
+                        style: const TextStyle(
+                            fontFamily: Ag.mono,
+                            fontSize: 10,
+                            color: Ag.dimmer,
+                            height: 1.4)),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: SolidButton(
+                      label: 'Install',
+                      icon: Icons.download,
+                      busy: sec.busy,
+                      onPressed: () => _act(sec.installTermux),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: SolidButton(
+                      label: 'Start',
+                      icon: Icons.play_arrow,
+                      tone: BtnTone.ghost,
+                      onPressed: () => _act(sec.start),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: SolidButton(
+                      label: 'Stop',
+                      icon: Icons.stop,
+                      tone: BtnTone.ghost,
+                      onPressed: () => _act(sec.stop),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: SolidButton(
+                      label: 'Cek health',
+                      icon: Icons.health_and_safety,
+                      tone: BtnTone.ghost,
+                      onPressed: () => _act(() async {
+                        await sec.refreshHealth();
+                        return sec.status;
+                      }),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: SolidButton(
+                      label: 'Lihat log',
+                      icon: Icons.receipt_long,
+                      tone: BtnTone.ghost,
+                      onPressed: () => _act(sec.refreshLog),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // ------------------------------------------------ layanan
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionLabel('layanan', icon: Icons.settings_suggest_outlined),
+              if (_services.isEmpty)
+                const Text('Belum dimuat.', style: TextStyle(fontSize: 11.5, color: Ag.dimmer))
+              else
+                ..._services.map((s) {
+                  final aktif = s['state'] == 'active';
+                  return StatRow(s['name']!, s['state']!,
+                      valueColor: aktif ? Ag.sage : Ag.dimmer);
+                }),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // ------------------------------------------------ log
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SectionLabel('log backend', icon: Icons.article_outlined,
+                  trailing: InkWell(
+                    onTap: _loadLog,
+                    child: const Icon(Icons.refresh, size: 14, color: Ag.dimmer),
+                  )),
+              if (_log.isEmpty)
+                const Text('Tekan ikon segarkan untuk membaca log.',
+                    style: TextStyle(fontSize: 11.5, color: Ag.dimmer))
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 220),
+                  child: SingleChildScrollView(
+                    child: Text(_log,
+                        style: const TextStyle(
+                            fontFamily: Ag.mono,
+                            fontSize: 10,
+                            color: Ag.dim,
+                            height: 1.4)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _HealthRow extends StatelessWidget {
+  const _HealthRow({required this.h, required this.fallback});
+  final BackendHealth? h;
+  final String fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    final ok = h?.ok == true;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Icon(ok ? Icons.check_circle_outline : Icons.radio_button_unchecked,
+              size: 13, color: ok ? Ag.sage : (h == null ? Ag.dimmer : Ag.danger)),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '${h?.name ?? fallback}  ${h?.url ?? '-'}',
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontFamily: Ag.mono, fontSize: 10.5, color: Ag.dim),
+            ),
+          ),
+          Text(
+            h == null ? 'belum dicek' : (ok ? '${h!.ms}ms' : h!.detail),
+            style: TextStyle(
+                fontSize: 10,
+                color: ok ? Ag.sage : Ag.dimmer),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Bar extends StatelessWidget {
+  const _Bar({required this.label, required this.pct});
+  final String label;
+  final double pct;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = pct > .9 ? Ag.danger : (pct > .75 ? Ag.clay : Ag.violet);
+    return Row(
+      children: [
+        SizedBox(
+          width: 34,
+          child: Text(label,
+              style: const TextStyle(fontFamily: Ag.mono, fontSize: 9.5, color: Ag.dimmer)),
+        ),
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: LinearProgressIndicator(
+              value: pct.clamp(0.0, 1.0),
+              minHeight: 4,
+              backgroundColor: Ag.line,
+              valueColor: AlwaysStoppedAnimation(c),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text('${(pct * 100).round()}%',
+            style: const TextStyle(fontFamily: Ag.mono, fontSize: 9.5, color: Ag.dimmer)),
       ],
     );
   }

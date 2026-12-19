@@ -84,7 +84,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: const Color(0xFF05060A),
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(6),
               border: Border.all(color: Ag.line),
             ),
             child: Scrollbar(
@@ -137,11 +137,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
               const SizedBox(width: 8),
               InkWell(
                 onTap: _busy ? null : _jalankan,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(6),
                 child: Container(
                   width: 42,
                   height: 42,
-                  decoration: const BoxDecoration(gradient: Ag.grad, shape: BoxShape.circle),
+                  decoration: BoxDecoration(color: Ag.violet, borderRadius: BorderRadius.circular(6)),
                   child: _busy
                       ? const Padding(
                           padding: EdgeInsets.all(12),

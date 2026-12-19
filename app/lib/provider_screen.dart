@@ -265,7 +265,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
                       onPressed: _saving ? null : () => _simpan(),
                       style: OutlinedButton.styleFrom(
                         side: const BorderSide(color: Ag.line),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
                         padding: const EdgeInsets.symmetric(horizontal: 18),
                       ),
                       child: const Text('Simpan', style: TextStyle(fontSize: 13)),
@@ -297,7 +297,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
                   margin: const EdgeInsets.only(bottom: 12),
                   decoration: BoxDecoration(
                     color: Ag.panelHi,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(6),
                     border: Border.all(color: Ag.accent.withOpacity(.4)),
                   ),
                   child: Row(

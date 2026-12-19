@@ -1,44 +1,37 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 
-/// Palet "Antigravity" — gelap dalam, aksen violet→cyan, kaca halus.
+/// Palet IDE-style: charcoal padat, aksen violet terbatas, garis tipis.
 class Ag {
-  // lapisan latar
-  static const bg = Color(0xFF07070C);
-  static const bgRaised = Color(0xFF0C0C13);
-  static const panel = Color(0xFF12121B);
-  static const panelHi = Color(0xFF1A1A25);
-  static const field = Color(0xFF0F0F17);
+  // permukaan (kontras halus, bukan gradien)
+  static const bg = Color(0xFF17181A);
+  static const bgRaised = Color(0xFF1C1D20);
+  static const panel = Color(0xFF1E1F23);
+  static const panelHi = Color(0xFF25272C);
+  static const field = Color(0xFF141517);
 
-  // garis
-  static const line = Color(0xFF23232F);
-  static const lineHi = Color(0xFF34344A);
+  // garis tipis
+  static const line = Color(0xFF2C2E34);
+  static const lineHi = Color(0xFF3A3D45);
 
   // teks
-  static const text = Color(0xFFECEBF3);
-  static const dim = Color(0xFF9C9BB0);
-  static const dimmer = Color(0xFF6B6A83);
+  static const text = Color(0xFFE4E4E6);
+  static const dim = Color(0xFF9BA0A8);
+  static const dimmer = Color(0xFF6B7079);
 
-  // aksen
-  static const violet = Color(0xFF8B5CF6);
-  static const cyan = Color(0xFF22D3EE);
+  // aksen (dipakai hemat: state aktif + aksi penting)
+  static const violet = Color(0xFF7C6CF0);
+  static const cyan = Color(0xFF6BA8C4);
   static const accent = violet;
-  static const accentSoft = Color(0xFF5B3FB0);
-  static const sage = Color(0xFF34D399);
-  static const clay = Color(0xFFFBBF24);
-  static const danger = Color(0xFFF87171);
+  static const accentSoft = Color(0xFF4B4170);
+  static const sage = Color(0xFF4FA37A);
+  static const clay = Color(0xFFB4903F);
+  static const danger = Color(0xFFB4574F);
 
-  static const grad = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFFA78BFA), Color(0xFF22D3EE)],
-  );
+  // dulu gradien; sekarang aksen rata supaya tidak ada efek dekoratif
+  static const grad = LinearGradient(colors: [violet, violet]);
+  static const gradSoft = LinearGradient(colors: [panelHi, panelHi]);
 
-  static const gradSoft = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0x338B5CF6), Color(0x2222D3EE)],
-  );
+  static const mono = 'monospace';
 
   static Color riskColor(String risk) => switch (risk) {
         'high' => danger,
@@ -46,19 +39,18 @@ class Ag {
         _ => sage,
       };
 
-  /// Cahaya lembut di belakang elemen aktif (bukan neon tajam).
-  static List<BoxShadow> glow(Color c, {double blur = 18, double y = 6}) => [
-        BoxShadow(color: c.withOpacity(.28), blurRadius: blur, offset: Offset(0, y)),
-      ];
+  /// Tanpa glow. Dipertahankan agar pemanggil lama tetap kompilasi.
+  static List<BoxShadow> glow(Color c, {double blur = 0, double y = 0}) => const [];
 
   static ThemeData theme() {
     final base = ThemeData.dark(useMaterial3: true);
+    const radius = BorderRadius.all(Radius.circular(6));
     return base.copyWith(
       scaffoldBackgroundColor: bg,
       canvasColor: bg,
       colorScheme: base.colorScheme.copyWith(
         primary: accent,
-        secondary: cyan,
+        secondary: violet,
         surface: panel,
         onSurface: text,
         error: danger,
@@ -68,57 +60,65 @@ class Ag {
         bodyColor: text,
         displayColor: text,
         fontFamily: 'Roboto',
+      ).copyWith(
+        bodyMedium: const TextStyle(fontSize: 13.5, height: 1.55, color: text),
+        bodySmall: const TextStyle(fontSize: 11.5, height: 1.45, color: dim),
+        titleSmall: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: text),
       ),
-      splashFactory: InkSparkle.splashFactory,
+      splashFactory: NoSplash.splashFactory,
       appBarTheme: const AppBarTheme(
-        backgroundColor: Colors.transparent,
+        backgroundColor: bgRaised,
         elevation: 0,
         centerTitle: false,
+        titleTextStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: text),
       ),
+      iconTheme: const IconThemeData(color: dim, size: 18),
       dividerTheme: const DividerThemeData(color: line, thickness: 1, space: 1),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: field,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        hintStyle: const TextStyle(color: dimmer, fontSize: 13.5),
-        labelStyle: const TextStyle(color: dim, fontSize: 12.5),
-        floatingLabelStyle: const TextStyle(color: accent, fontSize: 12.5),
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+        hintStyle: const TextStyle(color: dimmer, fontSize: 13),
+        labelStyle: const TextStyle(color: dim, fontSize: 12),
+        floatingLabelStyle: const TextStyle(color: violet, fontSize: 12),
         border: _border(line),
         enabledBorder: _border(line),
-        focusedBorder: _border(accent, width: 1.4),
+        focusedBorder: _border(violet),
         errorBorder: _border(danger),
       ),
-      snackBarTheme: SnackBarThemeData(
+      snackBarTheme: const SnackBarThemeData(
         backgroundColor: panelHi,
-        contentTextStyle: const TextStyle(color: text, fontSize: 12.5),
+        contentTextStyle: TextStyle(color: text, fontSize: 12.5),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: line),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: radius, side: BorderSide(color: line)),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: text,
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+          shape: const RoundedRectangleBorder(borderRadius: radius),
         ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: bgRaised,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(8))),
       ),
     );
   }
 
-  static OutlineInputBorder _border(Color c, {double width = 1}) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: c, width: width),
+  static OutlineInputBorder _border(Color c) => OutlineInputBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(6)),
+        borderSide: BorderSide(color: c, width: 1),
       );
 }
 
-/// Panel kaca: blur tipis + bingkai terang di atas, sudut besar.
+/// Panel datar: warna permukaan + garis 1px. Tanpa blur, tanpa sudut besar.
 class Panel extends StatelessWidget {
   const Panel({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(16),
+    this.padding = const EdgeInsets.all(14),
     this.onTap,
     this.accentBorder = false,
     this.raised = false,
@@ -132,29 +132,20 @@ class Panel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final body = ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            color: (raised ? Ag.panelHi : Ag.panel).withOpacity(.86),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: accentBorder ? Ag.accentSoft : Ag.line,
-              width: accentBorder ? 1.2 : 1,
-            ),
-          ),
-          child: child,
-        ),
+    final body = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: raised ? Ag.panelHi : Ag.panel,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: accentBorder ? Ag.accentSoft : Ag.line, width: 1),
       ),
+      child: child,
     );
     if (onTap == null) return body;
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(6),
         onTap: onTap,
         child: body,
       ),
@@ -162,7 +153,7 @@ class Panel extends StatelessWidget {
   }
 }
 
-/// Judul bagian dengan garis pemisah halus.
+/// Label bagian: huruf kecil renggang + garis pemisah.
 class SectionLabel extends StatelessWidget {
   const SectionLabel(this.text, {super.key, this.trailing, this.icon});
   final String text;
@@ -172,32 +163,32 @@ class SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Row(
         children: [
           if (icon != null) ...[
             Icon(icon, size: 13, color: Ag.dimmer),
-            const SizedBox(width: 7),
+            const SizedBox(width: 6),
           ],
           Text(
             text.toUpperCase(),
             style: const TextStyle(
               color: Ag.dim,
               fontSize: 10,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.4,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1.1,
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           const Expanded(child: Divider(color: Ag.line, height: 1)),
-          if (trailing != null) ...[const SizedBox(width: 10), trailing!],
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
         ],
       ),
     );
   }
 }
 
-/// Tombol utama: gradien violet→cyan untuk aksen, ghost untuk sekunder.
+/// Tombol utama: violet rata (accent), ghost bergaris, danger.
 class SolidButton extends StatelessWidget {
   const SolidButton({
     super.key,
@@ -218,35 +209,33 @@ class SolidButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final gradient = switch (tone) {
-      BtnTone.accent => Ag.grad,
-      BtnTone.danger => const LinearGradient(colors: [Color(0xFFF87171), Color(0xFFE05252)]),
-      BtnTone.ghost => null,
+    final bg = switch (tone) {
+      BtnTone.accent => Ag.violet,
+      BtnTone.danger => Ag.danger,
+      BtnTone.ghost => Colors.transparent,
     };
     final fg = tone == BtnTone.ghost ? Ag.text : Colors.white;
     return SizedBox(
       width: expand ? double.infinity : null,
-      height: 48,
+      height: 40,
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(6),
         child: Ink(
           decoration: BoxDecoration(
-            gradient: gradient,
-            color: tone == BtnTone.ghost ? Colors.transparent : null,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: tone == BtnTone.ghost ? Ag.lineHi : Colors.white12),
-            boxShadow: gradient == null ? null : Ag.glow(Ag.violet, blur: 22, y: 8),
+            color: bg,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: tone == BtnTone.ghost ? Ag.lineHi : Colors.transparent),
           ),
           child: InkWell(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(6),
             onTap: busy ? null : onPressed,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               child: Center(
                 child: busy
                     ? SizedBox(
-                        width: 17, height: 17,
+                        width: 15, height: 15,
                         child: CircularProgressIndicator(strokeWidth: 2, color: fg),
                       )
                     : Row(
@@ -254,16 +243,15 @@ class SolidButton extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           if (icon != null) ...[
-                            Icon(icon, size: 18, color: fg),
-                            const SizedBox(width: 8),
+                            Icon(icon, size: 16, color: fg),
+                            const SizedBox(width: 7),
                           ],
                           Text(
                             label,
                             style: TextStyle(
                               color: fg,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: .2,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ],
@@ -279,7 +267,7 @@ class SolidButton extends StatelessWidget {
 
 enum BtnTone { accent, ghost, danger }
 
-/// Baris data label–nilai untuk panel status.
+/// Baris label–nilai bergaya panel properti IDE.
 class StatRow extends StatelessWidget {
   const StatRow(this.label, this.value, {super.key, this.valueColor});
   final String label;
@@ -289,14 +277,13 @@ class StatRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 92,
-            child: Text(label,
-                style: const TextStyle(fontSize: 11.5, color: Ag.dimmer)),
+            width: 96,
+            child: Text(label, style: const TextStyle(fontSize: 11.5, color: Ag.dimmer)),
           ),
           Expanded(
             child: Text(
@@ -304,7 +291,7 @@ class StatRow extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11.5,
                 color: valueColor ?? Ag.dim,
-                fontFamily: 'monospace',
+                fontFamily: Ag.mono,
                 height: 1.45,
               ),
             ),
@@ -315,7 +302,7 @@ class StatRow extends StatelessWidget {
   }
 }
 
-/// Lencana kecil (status / tag).
+/// Lencana status kecil, kotak, tanpa glow.
 class Tag extends StatelessWidget {
   const Tag(this.text, {super.key, required this.color, this.icon});
   final String text;
@@ -325,11 +312,11 @@ class Tag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: color.withOpacity(.13),
-        borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: color.withOpacity(.35)),
+        color: color.withOpacity(.10),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: color.withOpacity(.32)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -342,9 +329,9 @@ class Tag extends StatelessWidget {
             text,
             style: TextStyle(
               fontSize: 9.5,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w600,
               color: color,
-              letterSpacing: .4,
+              letterSpacing: .3,
             ),
           ),
         ],

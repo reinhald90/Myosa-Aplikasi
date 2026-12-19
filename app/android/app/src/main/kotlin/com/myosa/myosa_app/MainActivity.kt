@@ -2,9 +2,12 @@ package com.myosa.myosa_app
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import android.text.TextUtils
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -23,6 +26,10 @@ import io.flutter.plugin.common.MethodChannel
  */
 class MainActivity : FlutterActivity() {
     private val channelName = "myosa/device"
+
+    /** Permintaan izin Android yang sedang menunggu jawaban user. */
+    private var pendingPerm: MethodChannel.Result? = null
+    private var pendingPermCode = 4201
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -86,8 +93,77 @@ class MainActivity : FlutterActivity() {
 
             "run" -> runAction(call, result)
 
+            // ------------------------------------------------ Termux:API
+            "termuxStatus" -> result.success(TermuxBridge.status(
+                this, packageName, { it }))
+
+            "termuxRun" -> {
+                val preset = call.argument<String>("preset") ?: ""
+                val args = (call.argument<List<String>>("args") ?: emptyList())
+                    .filter { it.length <= 8000 }
+                    .take(8)
+                val timeout = (call.argument<Number>("timeoutMs")?.toLong() ?: 20000L)
+                    .coerceIn(1000L, 120000L)
+                val sensitive = call.argument<Boolean>("allowSensitive") ?: false
+                TermuxBridge.run(this, preset, args, timeout, sensitive) { r ->
+                    runOnUiThread {
+                        result.success(mapOf(
+                            "ok" to r.ok,
+                            "result" to r.stdout,
+                            "stderr" to r.stderr,
+                            "exit" to r.exit,
+                            "error" to r.error
+                        ))
+                    }
+                }
+            }
+
+            "termuxOpenPermission" -> result.success(TermuxBridge.openTermuxPermissionSettings(this))
+            "termuxOpenApp" -> result.success(TermuxBridge.openTermux(this))
+
+            "requestAndroidPermission" -> {
+                val preset = call.argument<String>("preset") ?: ""
+                val perm = TermuxBridge.androidPermissionFor(preset)
+                if (perm == null) {
+                    result.success(mapOf("granted" to true, "permission" to ""))
+                } else if (ContextCompat.checkSelfPermission(this, perm) ==
+                    PackageManager.PERMISSION_GRANTED) {
+                    result.success(mapOf("granted" to true, "permission" to perm))
+                } else {
+                    if (pendingPerm != null) {
+                        pendingPerm?.success(mapOf("granted" to false, "permission" to perm,
+                            "error" to "masih ada permintaan izin lain"))
+                    }
+                    pendingPerm = result
+                    try {
+                        ActivityCompat.requestPermissions(this, arrayOf(perm), pendingPermCode)
+                    } catch (e: Exception) {
+                        pendingPerm = null
+                        result.success(mapOf("granted" to false, "permission" to perm,
+                            "error" to "${e.javaClass.simpleName}: ${e.message}"))
+                    }
+                }
+            }
+
             else -> result.notImplemented()
         }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != pendingPermCode) return
+        val granted = grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        pendingPerm?.success(mapOf(
+            "granted" to granted,
+            "permission" to (permissions.firstOrNull() ?: ""),
+            "error" to if (granted) null else "izin ditolak user"
+        ))
+        pendingPerm = null
     }
 
     /** Apakah layanan pembaca notifikasi sudah diizinkan user. */

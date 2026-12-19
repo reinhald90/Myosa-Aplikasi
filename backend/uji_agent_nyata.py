@@ -1,51 +1,61 @@
-"""Uji agent dengan model NYATA: apakah dia memanggil tool dan memakai hasilnya."""
+"""Uji end-to-end: kirim pesan ke agent nyata lewat WS, tunggu jawaban."""
 import asyncio
 import json
 import os
+import sys
+from pathlib import Path
 
 import websockets
 
-TOK = open(os.path.expanduser("~/.myosa-app/token.txt")).read().strip()
+TOKEN = Path(os.path.expanduser("~/.myosa-app/token.txt")).read_text().strip()
+WS = f"ws://127.0.0.1:8787/ws/chat?token={TOKEN}&session_id=uji-e2e"
 
 
 async def main():
-    url = f"ws://127.0.0.1:8787/ws/chat?token={TOK}&session_id=uji-tool"
-    async with websockets.connect(url) as ws:
-        await ws.recv()
+    teks = ""
+    alat = []
+    jenis = []
+    async with websockets.connect(WS, max_size=2**22) as ws:
+        first = json.loads(await asyncio.wait_for(ws.recv(), timeout=10))
+        print("ready:", first.get("type"), "| model:", first.get("model"))
+        if first.get("type") != "ready":
+            return 1
+        if not first.get("model"):
+            print("GAGAL: model belum dipilih di provider")
+            return 1
+
         await ws.send(json.dumps({
             "type": "message",
-            "text": "Jalankan perintah 'ls /root | head -5' memakai tool bash, "
-                    "lalu sebutkan nama file yang kamu lihat.",
+            "text": "Tanpa memakai tool, jawab satu kalimat: kamu siapa dan mode apa "
+                    "yang aktif sekarang?",
         }))
-        teks, tool_dipakai, hasil = "", [], ""
+
         while True:
-            try:
-                ev = json.loads(await asyncio.wait_for(ws.recv(), timeout=120))
-            except asyncio.TimeoutError:
-                print("TIMEOUT")
-                break
+            raw = await asyncio.wait_for(ws.recv(), timeout=180)
+            ev = json.loads(raw)
             t = ev.get("type")
+            jenis.append(t)
             if t == "delta":
-                teks += ev.get("text", "")
+                teks += ev.get("text") or ""
             elif t == "tool_call":
-                tool_dipakai.append(ev["name"])
-                print(f"  tool dipanggil: {ev['name']} risk={ev['risk']} args={ev['args']}")
-            elif t == "approval_request":
-                print(f"  izin diminta untuk {ev['tool']} -> diizinkan")
-                await ws.send(json.dumps({"type": "approve",
-                                          "approval_id": ev["approval_id"], "allow": True}))
-            elif t == "tool_result":
-                hasil = ev.get("output", "")
-                print(f"  hasil tool: {hasil[:120]!r}")
-            elif t == "done":
-                print(f"SELESAI steps={ev['steps']} elapsed={ev['elapsed']}s")
-                break
+                alat.append(ev.get("name"))
             elif t == "error":
-                print("ERROR:", ev.get("message"))
+                print("ERROR dari backend:", ev.get("message"))
+                return 1
+            elif t == "approval_request":
+                print("butuh izin untuk:", ev.get("tool"))
+                await ws.send(json.dumps({"type": "approve", "approval_id":
+                                          ev.get("approval_id"), "allow": False}))
+            elif t == "done":
+                print("selesai dalam", ev.get("elapsed"), "s,", ev.get("steps"), "langkah")
                 break
-        print("\ntool dipakai:", tool_dipakai or "(tidak ada)")
-        print("--- jawaban akhir ---")
-        print(teks[:500] or "(kosong)")
+
+    print("event:", sorted(set(jenis)))
+    print("tool dipakai:", alat or "(tidak ada)")
+    print("jawaban:", teks.strip()[:400])
+    ok = bool(teks.strip()) and "error" not in jenis
+    print("\nLULUS" if ok else "\nGAGAL")
+    return 0 if ok else 1
 
 
-asyncio.run(main())
+sys.exit(asyncio.run(main()))

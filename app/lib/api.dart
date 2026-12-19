@@ -58,7 +58,14 @@ class Api {
     model = p.getString(_kModel) ?? '';
     providerName = p.getString(_kProviderName) ?? '';
     providerBase = p.getString(_kBaseApi) ?? '';
+    // Default: VPS yang sudah ada di proyek. Bisa diganti di halaman VPS.
+    if (cfg.baseUrl.trim().isEmpty) {
+      cfg.baseUrl = defaultBaseUrl;
+    }
   }
+
+  /// Backend utama (VPS) bawaan proyek. Token tidak pernah ditanam di kode.
+  static const defaultBaseUrl = 'https://167.71.223.167.nip.io';
 
   Future<void> saveConnection({String? baseUrl, String? token, String? sessionId}) async {
     final p = await SharedPreferences.getInstance();
@@ -118,6 +125,13 @@ class Api {
 
   Future<Map<String, dynamic>> delete(String path) async {
     final r = await http.delete(_u(path), headers: cfg.headers).timeout(const Duration(seconds: 20));
+    return _decode(r);
+  }
+
+  Future<Map<String, dynamic>> patch(String path, [Map<String, dynamic>? body]) async {
+    final r = await http
+        .patch(_u(path), headers: cfg.headers, body: jsonEncode(body ?? {}))
+        .timeout(const Duration(seconds: 20));
     return _decode(r);
   }
 

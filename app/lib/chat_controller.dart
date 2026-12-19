@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'api.dart';
+import 'history_models.dart';
 import 'models.dart';
 
 enum ConnState { idle, connecting, online, offline, error }
@@ -209,6 +210,30 @@ class ChatController extends ChangeNotifier {
   }
 
   void ping() => _ch?.sink.add(jsonEncode({'type': 'ping'}));
+
+  /// Kosongkan tampilan lalu minta backend membuang konteks sesi lama.
+  Future<void> reset() async {
+    bubbles.clear();
+    busy = false;
+    notifyListeners();
+    try {
+      _ch?.sink.add(jsonEncode({'type': 'reset'}));
+    } catch (_) {}
+  }
+
+  /// Tampilkan riwayat percakapan yang dibuka ulang.
+  void loadHistory(List<ChatMessage> msgs) {
+    bubbles.clear();
+    for (final m in msgs) {
+      if (m.content.trim().isEmpty) continue;
+      bubbles.add(Bubble(
+        kind: m.isUser ? BubbleKind.user : BubbleKind.agent,
+        text: m.content,
+      ));
+    }
+    busy = false;
+    notifyListeners();
+  }
 
   @override
   void dispose() {

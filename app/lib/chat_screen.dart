@@ -1,15 +1,31 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
 import 'chat_controller.dart';
+import 'markdown_view.dart';
 import 'models.dart';
 import 'theme.dart';
 
+/// Layar chat utama: workspace percakapan ala Hermes.
+///
+/// Struktur: header tipis (logo + judul + status) → daftar pesan → composer.
+/// Tidak ada panel dashboard di sini; semua alat ada di drawer.
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, required this.controller, this.onSessionChanged});
+  const ChatScreen({
+    super.key,
+    required this.controller,
+    required this.onOpenDrawer,
+    this.onSessionChanged,
+    this.activeSessionId = 'default',
+  });
+
   final ChatController controller;
+  final VoidCallback onOpenDrawer;
   final VoidCallback? onSessionChanged;
+  final String activeSessionId;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -20,38 +36,53 @@ class _ChatScreenState extends State<ChatScreen> {
   final _scroll = ScrollController();
   bool _autoScroll = true;
   bool _showJump = false;
+  String _title = 'Percakapan baru';
 
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_onChange);
+    widget.controller.addListener(_onState);
     _scroll.addListener(_onScroll);
+    _loadTitle();
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onChange);
+    widget.controller.removeListener(_onState);
     _scroll.removeListener(_onScroll);
     _input.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
+  Future<void> _loadTitle() async {
+    try {
+      final r = await Api.instance.get(
+          '/api/sessions/${Uri.encodeComponent(widget.activeSessionId)}');
+      if (!mounted) return;
+      setState(() => _title = (r['title'] ?? 'Percakapan baru').toString());
+    } catch (_) {
+      // sesi baru / belum tersimpan: biarkan judul bawaan
+    }
+  }
+
+  void _onState() {
+    if (!mounted) return;
+    setState(() {});
+    if (_autoScroll) _jumpToBottom();
+  }
+
   void _onScroll() {
     if (!_scroll.hasClients) return;
-    final nearBottom = _scroll.position.maxScrollExtent - _scroll.offset < 80;
-    if (nearBottom != _autoScroll) setState(() => _autoScroll = nearBottom);
-    final show = !nearBottom;
+    final atBottom =
+        _scroll.position.pixels >= _scroll.position.maxScrollExtent - 90;
+    if (atBottom != _autoScroll) setState(() => _autoScroll = atBottom);
+    final show = !atBottom;
     if (show != _showJump) setState(() => _showJump = show);
   }
 
-  void _onChange() {
-    if (!mounted) return;
-    setState(() {});
-    if (_autoScroll) _jumpToBottom(animate: true);
-  }
-
   void _jumpToBottom({bool animate = false}) {
+    if (!_scroll.hasClients) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scroll.hasClients) return;
       final target = _scroll.position.maxScrollExtent;
@@ -72,6 +103,10 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {});
     _autoScroll = true;
     _jumpToBottom(animate: true);
+    if (_title == 'Percakapan baru') {
+      setState(() => _title =
+          t.trim().length > 60 ? '${t.trim().substring(0, 60)}…' : t.trim());
+    }
   }
 
   @override
@@ -83,12 +118,19 @@ class _ChatScreenState extends State<ChatScreen> {
       onTap: () => FocusScope.of(context).unfocus(),
       child: Column(
         children: [
-          _StatusStrip(controller: c),
+          _Header(
+            title: _title,
+            online: c.state == ConnState.online,
+            busy: c.busy,
+            status: c.statusText,
+            onMenu: widget.onOpenDrawer,
+            onNew: () => widget.onSessionChanged?.call(),
+          ),
           Expanded(
             child: Stack(
               children: [
                 bubbles.isEmpty
-                    ? _EmptyState(onPick: (t) {
+                    ? _EmptyChat(onPick: (t) {
                         _input.text = t;
                         _send();
                       })
@@ -96,9 +138,9 @@ class _ChatScreenState extends State<ChatScreen> {
                         controller: _scroll,
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 18),
+                        padding: const EdgeInsets.fromLTRB(14, 14, 14, 20),
                         itemCount: bubbles.length,
-                        itemBuilder: (_, i) => _BubbleView(
+                        itemBuilder: (_, i) => _MessageRow(
                           bubble: bubbles[i],
                           controller: c,
                         ),
@@ -107,22 +149,20 @@ class _ChatScreenState extends State<ChatScreen> {
                   Positioned(
                     right: 14,
                     bottom: 12,
-                    child: GestureDetector(
+                    child: InkWell(
                       onTap: () {
                         setState(() => _autoScroll = true);
                         _jumpToBottom(animate: true);
                       },
                       child: Container(
-                        width: 38,
-                        height: 38,
+                        width: 34,
+                        height: 34,
                         decoration: BoxDecoration(
                           color: Ag.panelHi,
-                          shape: BoxShape.circle,
+                          borderRadius: BorderRadius.circular(6),
                           border: Border.all(color: Ag.lineHi),
-                          boxShadow: Ag.glow(Colors.black, blur: 14, y: 4),
                         ),
-                        child: const Icon(Icons.arrow_downward_rounded,
-                            size: 18, color: Ag.dim),
+                        child: const Icon(Icons.arrow_downward, size: 16, color: Ag.dim),
                       ),
                     ),
                   ),
@@ -136,125 +176,163 @@ class _ChatScreenState extends State<ChatScreen> {
             online: c.state == ConnState.online,
             onSend: _send,
             onStop: c.stop,
-            onSessionChanged: widget.onSessionChanged,
+            onAttach: () => _snack('Lampiran: pilih berkas dari tab FILES lalu kirim path-nya'),
           ),
         ],
       ),
     );
   }
+
+  void _snack(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  }
 }
 
-class _StatusStrip extends StatelessWidget {
-  const _StatusStrip({required this.controller});
-  final ChatController controller;
+/// Header minimal: hamburger, logo, judul percakapan, status agent.
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.title,
+    required this.online,
+    required this.busy,
+    required this.status,
+    required this.onMenu,
+    required this.onNew,
+  });
+
+  final String title;
+  final bool online;
+  final bool busy;
+  final String status;
+  final VoidCallback onMenu;
+  final VoidCallback onNew;
 
   @override
   Widget build(BuildContext context) {
-    final c = controller;
-    final color = switch (c.state) {
-      ConnState.online => Ag.sage,
-      ConnState.connecting => Ag.clay,
-      ConnState.offline => Ag.danger,
-      ConnState.error => Ag.danger,
-      ConnState.idle => Ag.dimmer,
-    };
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      decoration: const BoxDecoration(
+        color: Ag.bgRaised,
+        border: Border(bottom: BorderSide(color: Ag.line)),
+      ),
       child: Row(
         children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-              boxShadow: [BoxShadow(color: color.withOpacity(.7), blurRadius: 8)],
+          Semantics(
+            button: true,
+            label: 'Menu',
+            child: IconButton(
+              onPressed: onMenu,
+              icon: const Icon(Icons.menu, size: 20),
+              color: Ag.dim,
+              tooltip: 'Menu',
+              splashRadius: 18,
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
             ),
-          ),
+          ),          Image.asset('assets/img/myosa_logo.png',
+              width: 20, filterQuality: FilterQuality.medium),
           const SizedBox(width: 8),
-          Text(
-            c.statusText,
-            style: const TextStyle(color: Ag.dim, fontSize: 11.5, letterSpacing: .2),
-          ),
-          if (c.workdir.isNotEmpty) ...[
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text(
-                c.workdir,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Ag.dimmer,
-                  fontSize: 11,
-                  fontFamily: 'monospace',
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.w600, color: Ag.text),
                 ),
-              ),
+                Row(
+                  children: [
+                    Container(
+                      width: 5,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: online ? Ag.sage : Ag.danger,
+                        borderRadius: BorderRadius.circular(1),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        busy ? 'Myosa is thinking…' : (online ? 'online' : status),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontFamily: Ag.mono,
+                            fontSize: 9.5,
+                            color: busy ? Ag.violet : Ag.dimmer),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-          const Spacer(),
-          if (c.busy)
-            const SizedBox(
-              width: 12,
-              height: 12,
-              child: CircularProgressIndicator(strokeWidth: 1.8, color: Ag.violet),
-            ),
+          ),
+          IconButton(
+            onPressed: onNew,
+            icon: const Icon(Icons.add_comment_outlined, size: 18),
+            color: Ag.dim,
+            tooltip: 'Chat baru',
+            splashRadius: 18,
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+          ),
         ],
       ),
     );
   }
 }
 
-class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.onPick});
+/// Layar kosong: logo resmi, sapaan singkat, dan saran perintah.
+class _EmptyChat extends StatelessWidget {
+  const _EmptyChat({required this.onPick});
   final void Function(String) onPick;
 
   static const _saran = [
     'Lihat isi folder /root lalu ringkas 5 file terbaru',
-    'Cek penggunaan disk dan memori server ini',
+    'Cek kesehatan server: disk, memori, layanan',
     'Cari file yang mengandung kata "myosa" di /root',
-    'Buat folder /root/catatan dan tulis file ide.md',
+    'Baca catatan terakhir dan rangkum',
   ];
 
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
+      padding: const EdgeInsets.fromLTRB(20, 40, 20, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: 8),
-          ShaderMask(
-            shaderCallback: (r) => Ag.grad.createShader(r),
-            child: const Text(
-              'Antigravity',
-              style: TextStyle(
-                fontSize: 36,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -1.2,
-                color: Colors.white,
-              ),
+          Center(
+            child: Column(
+              children: [
+                Image.asset('assets/img/myosa_logo.png',
+                    width: 96, filterQuality: FilterQuality.high),
+                const SizedBox(height: 14),
+                const Text('Myosa Agent',
+                    style: TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.w600, color: Ag.text)),
+                const SizedBox(height: 4),
+                const Text('Agent AI di servermu. Tanya apa saja.',
+                    style: TextStyle(fontSize: 12.5, color: Ag.dimmer)),
+              ],
             ),
           ),
-          const SizedBox(height: 6),
-          const Text(
-            'Asisten agent di servermu. Perintah berbahaya selalu minta izin dulu.',
-            style: TextStyle(color: Ag.dim, fontSize: 13, height: 1.5),
-          ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 30),
           const SectionLabel('mulai cepat'),
           ..._saran.map((s) => Padding(
-                padding: const EdgeInsets.only(bottom: 9),
+                padding: const EdgeInsets.only(bottom: 6),
                 child: Panel(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                   onTap: () => onPick(s),
                   child: Row(
                     children: [
-                      const Icon(Icons.north_east_rounded, size: 15, color: Ag.cyan),
-                      const SizedBox(width: 10),
+                      const Icon(Icons.chevron_right, size: 15, color: Ag.dimmer),
+                      const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
-                          s,
-                          style: const TextStyle(color: Ag.text, fontSize: 13, height: 1.4),
-                        ),
+                        child: Text(s,
+                            style: const TextStyle(
+                                color: Ag.text, fontSize: 12.5, height: 1.4)),
                       ),
                     ],
                   ),
@@ -266,8 +344,9 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-class _BubbleView extends StatelessWidget {
-  const _BubbleView({required this.bubble, required this.controller});
+/// Satu baris pesan: user rata kanan, agent rata kiri dengan avatar logo.
+class _MessageRow extends StatelessWidget {
+  const _MessageRow({required this.bubble, required this.controller});
   final Bubble bubble;
   final ChatController controller;
 
@@ -278,49 +357,43 @@ class _BubbleView extends StatelessWidget {
         return Align(
           alignment: Alignment.centerRight,
           child: Container(
-            margin: const EdgeInsets.only(bottom: 12, left: 40),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            margin: const EdgeInsets.only(bottom: 14, left: 44),
+            padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
             decoration: BoxDecoration(
-              gradient: Ag.gradSoft,
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(16),
-                topRight: Radius.circular(4),
-                bottomLeft: Radius.circular(16),
-                bottomRight: Radius.circular(16),
-              ),
-              border: Border.all(color: Ag.violet.withOpacity(.35)),
+              color: Ag.panelHi,
+              borderRadius: BorderRadius.circular(6),
+              border: const Border(left: BorderSide(color: Ag.violet, width: 2)),
             ),
-            child: Text(bubble.text, style: const TextStyle(fontSize: 13.5, height: 1.45)),
+            child: Text(bubble.text,
+                style: const TextStyle(fontSize: 13.5, height: 1.5, color: Ag.text)),
           ),
         );
 
       case BubbleKind.agent:
         return Padding(
-          padding: const EdgeInsets.only(bottom: 12, right: 12),
+          padding: const EdgeInsets.only(bottom: 16, right: 6),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 26,
-                height: 26,
-                margin: const EdgeInsets.only(top: 2, right: 10),
-                decoration: const BoxDecoration(gradient: Ag.grad, shape: BoxShape.circle),
+                width: 22,
+                height: 22,
+                margin: const EdgeInsets.only(top: 2, right: 9),
                 alignment: Alignment.center,
-                child: const Text('M',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white)),
+                child: Image.asset('assets/img/myosa_logo.png',
+                    width: 18, filterQuality: FilterQuality.medium),
               ),
               Expanded(
-                child: SelectableText(
-                  bubble.text.isEmpty ? '…' : bubble.text,
-                  style: const TextStyle(fontSize: 13.5, height: 1.6),
-                ),
+                child: bubble.text.isEmpty
+                    ? const _ThinkingDots()
+                    : MarkdownView(bubble.text),
               ),
             ],
           ),
         );
 
       case BubbleKind.tool:
-        return _ToolCard(bubble: bubble);
+        return _ToolRow(bubble: bubble);
 
       case BubbleKind.approval:
         return _ApprovalCard(bubble: bubble, controller: controller);
@@ -328,17 +401,17 @@ class _BubbleView extends StatelessWidget {
       case BubbleKind.error:
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.all(13),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: Ag.danger.withOpacity(.09),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Ag.danger.withOpacity(.4)),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Ag.danger.withOpacity(.45)),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.error_outline_rounded, size: 17, color: Ag.danger),
-              const SizedBox(width: 9),
+              const Icon(Icons.error_outline, size: 16, color: Ag.danger),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(bubble.text,
                     style: const TextStyle(fontSize: 12.5, color: Ag.danger, height: 1.4)),
@@ -351,136 +424,144 @@ class _BubbleView extends StatelessWidget {
         return Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: Center(
-            child: Text(
-              bubble.text,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 11.5, color: Ag.dimmer, fontStyle: FontStyle.italic),
-            ),
+            child: Text(bubble.text,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11, color: Ag.dimmer)),
           ),
         );
     }
   }
 }
 
-class _ToolCard extends StatefulWidget {
-  const _ToolCard({required this.bubble});
+/// Indikator "Myosa is thinking" yang hidup selama agent bekerja.
+class _ThinkingDots extends StatefulWidget {
+  const _ThinkingDots();
+  @override
+  State<_ThinkingDots> createState() => _ThinkingDotsState();
+}
+
+class _ThinkingDotsState extends State<_ThinkingDots>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1100))
+    ..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, __) {
+        final n = (_c.value * 3).floor() % 3 + 1;
+        return Row(
+          children: [
+            const Text('Myosa is thinking',
+                style: TextStyle(fontSize: 12, color: Ag.dimmer)),
+            const SizedBox(width: 4),
+            Text('.' * n, style: const TextStyle(fontSize: 12, color: Ag.violet)),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Baris eksekusi tool: ringkas, bisa dibuka untuk melihat keluaran.
+class _ToolRow extends StatefulWidget {
+  const _ToolRow({required this.bubble});
   final Bubble bubble;
 
   @override
-  State<_ToolCard> createState() => _ToolCardState();
+  State<_ToolRow> createState() => _ToolRowState();
 }
 
-class _ToolCardState extends State<_ToolCard> {
+class _ToolRowState extends State<_ToolRow> {
   bool _open = false;
 
   @override
   Widget build(BuildContext context) {
-    final bubble = widget.bubble;
-    final color = Ag.riskColor(bubble.risk);
-    final hasOut = bubble.output.isNotEmpty;
+    final b = widget.bubble;
+    final color = Ag.riskColor(b.risk);
+    final has = b.output.isNotEmpty;
+    final state = b.pending
+        ? 'menjalankan'
+        : (b.ok ? 'selesai' : 'gagal');
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 10, left: 31),
       decoration: BoxDecoration(
         color: Ag.bgRaised,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(5),
         border: Border.all(color: Ag.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(14),
-            onTap: hasOut ? () => setState(() => _open = !_open) : null,
+            borderRadius: BorderRadius.circular(5),
+            onTap: has ? () => setState(() => _open = !_open) : null,
             child: Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               child: Row(
                 children: [
                   Icon(
-                    bubble.pending
-                        ? Icons.sync_rounded
-                        : (bubble.ok ? Icons.check_circle_outline : Icons.block),
-                    size: 15,
-                    color: bubble.pending ? Ag.clay : (bubble.ok ? Ag.sage : Ag.danger),
+                    b.pending
+                        ? Icons.sync
+                        : (b.ok ? Icons.check_circle_outline : Icons.block),
+                    size: 13,
+                    color: b.pending ? Ag.clay : (b.ok ? Ag.sage : Ag.danger),
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    bubble.tool,
-                    style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Ag.dim,
-                        letterSpacing: .4,
-                        fontFamily: 'monospace'),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: color.withOpacity(.14),
-                      borderRadius: BorderRadius.circular(5),
-                    ),
-                    child: Text(bubble.risk,
-                        style: TextStyle(
-                            fontSize: 9.5, color: color, fontWeight: FontWeight.w700)),
-                  ),
+                  const SizedBox(width: 7),
+                  Text(b.tool,
+                      style: const TextStyle(
+                          fontFamily: Ag.mono,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: Ag.dim)),
+                  const SizedBox(width: 6),
+                  Text(state,
+                      style: TextStyle(fontFamily: Ag.mono, fontSize: 9.5, color: color)),
                   const Spacer(),
-                  if (bubble.argsPreview.isNotEmpty)
+                  if (b.argsPreview.isNotEmpty)
                     InkWell(
                       onTap: () {
-                        Clipboard.setData(ClipboardData(text: bubble.argsPreview));
+                        Clipboard.setData(ClipboardData(text: b.argsPreview));
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Argumen disalin')),
+                          const SnackBar(content: Text('Argumen disalin'),
+                              duration: Duration(milliseconds: 900)),
                         );
                       },
                       child: const Padding(
-                        padding: EdgeInsets.all(4),
-                        child: Icon(Icons.copy_rounded, size: 14, color: Ag.dimmer),
+                        padding: EdgeInsets.all(3),
+                        child: Icon(Icons.copy_rounded, size: 12, color: Ag.dimmer),
                       ),
                     ),
-                  if (hasOut)
-                    Icon(
-                      _open ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                      size: 17,
-                      color: Ag.dimmer,
-                    ),
+                  if (has)
+                    Icon(_open ? Icons.expand_less : Icons.expand_more,
+                        size: 15, color: Ag.dimmer),
                 ],
               ),
             ),
           ),
-          if (bubble.argsPreview.isNotEmpty)
+          if (_open && has)
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
               child: Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: Ag.bg,
-                  borderRadius: BorderRadius.circular(9),
+                  color: Ag.field,
+                  borderRadius: BorderRadius.circular(4),
                   border: Border.all(color: Ag.line),
                 ),
-                child: Text(
-                  '\$ ${bubble.argsPreview}',
-                  maxLines: _open ? 40 : 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontFamily: 'monospace', fontSize: 11.5, color: Ag.cyan, height: 1.45),
-                ),
-              ),
-            ),
-          if (bubble.output.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: Text(
-                bubble.output,
-                maxLines: _open ? 200 : 6,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 11,
-                  color: Ag.dim,
-                  height: 1.45,
-                ),
+                child: Text(b.output,
+                    style: const TextStyle(
+                        fontFamily: Ag.mono, fontSize: 10.5, height: 1.45, color: Ag.dim)),
               ),
             ),
         ],
@@ -489,6 +570,7 @@ class _ToolCardState extends State<_ToolCard> {
   }
 }
 
+/// Kartu izin: tampilkan tool, argumen, dan tombol tolak/izinkan.
 class _ApprovalCard extends StatefulWidget {
   const _ApprovalCard({required this.bubble, required this.controller});
   final Bubble bubble;
@@ -499,164 +581,105 @@ class _ApprovalCard extends StatefulWidget {
 }
 
 class _ApprovalCardState extends State<_ApprovalCard> {
-  bool _diffOpen = true;
+  bool _diffOpen = false;
 
   @override
   Widget build(BuildContext context) {
-    final bubble = widget.bubble;
-    final controller = widget.controller;
-    final color = Ag.riskColor(bubble.risk);
-    final diff = bubble.diffPreview;
+    final b = widget.bubble;
+    final color = Ag.riskColor(b.risk);
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(13),
+      margin: const EdgeInsets.only(bottom: 12, left: 31),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: color.withOpacity(.07),
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: color.withOpacity(.45), width: 1.2),
+        color: Ag.panel,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withOpacity(.5)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(
-                bubble.pending ? Icons.shield_moon_rounded : Icons.check_circle_outline,
-                size: 16,
-                color: color,
-              ),
-              const SizedBox(width: 8),
+              Icon(b.pending ? Icons.shield_outlined : Icons.check_circle_outline,
+                  size: 15, color: color),
+              const SizedBox(width: 7),
               Expanded(
                 child: Text(
-                  bubble.pending ? 'Butuh izin: ${bubble.tool}' : bubble.text,
+                  b.pending ? 'Butuh izin: ${b.tool}' : b.text,
                   style: TextStyle(
-                      fontSize: 12.5, fontWeight: FontWeight.w800, color: color),
+                      fontSize: 12.5, fontWeight: FontWeight.w600, color: color),
                 ),
               ),
-              Tag(bubble.risk.toUpperCase(), color: color),
+              Tag(b.risk.toUpperCase(), color: color),
             ],
           ),
-          if (bubble.argsPreview.isNotEmpty) ...[
-            const SizedBox(height: 9),
+          if (b.argsPreview.isNotEmpty) ...[
+            const SizedBox(height: 8),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
               decoration: BoxDecoration(
-                color: Ag.bg,
-                borderRadius: BorderRadius.circular(9),
+                color: Ag.field,
+                borderRadius: BorderRadius.circular(4),
                 border: Border.all(color: Ag.line),
               ),
-              child: Text(
-                bubble.argsPreview,
-                maxLines: _diffOpen ? 40 : 3,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    fontFamily: 'monospace', fontSize: 11.5, color: Ag.text, height: 1.45),
-              ),
+              child: Text(b.argsPreview,
+                  maxLines: _diffOpen ? 40 : 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontFamily: Ag.mono, fontSize: 11, color: Ag.text, height: 1.45)),
             ),
-          ],
-          if (diff.isNotEmpty) ...[
-            const SizedBox(height: 8),
             InkWell(
               onTap: () => setState(() => _diffOpen = !_diffOpen),
-              borderRadius: BorderRadius.circular(9),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    const Icon(Icons.difference_rounded, size: 14, color: Ag.dimmer),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${_diffOpen ? 'Sembunyikan' : 'Lihat'} perubahan (${diff.length} baris)',
-                      style: const TextStyle(fontSize: 11, color: Ag.dimmer),
-                    ),
-                  ],
-                ),
+                child: Text(_diffOpen ? 'Sembunyikan' : 'Lihat semua argumen',
+                    style: const TextStyle(fontSize: 10.5, color: Ag.dimmer)),
               ),
             ),
-            if (_diffOpen)
-              Container(
-                width: double.infinity,
-                constraints: const BoxConstraints(maxHeight: 220),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Ag.bg,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: Ag.line),
-                ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: diff
-                        .map((d) => Text(
-                              '${d.kind == DiffKind.add ? '+' : '-'} ${d.text}',
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 11,
-                                height: 1.4,
-                                color: d.kind == DiffKind.add
-                                    ? const Color(0xFF7EE787)
-                                    : const Color(0xFFFF9B9B),
-                              ),
-                            ))
-                        .toList(),
-                  ),
-                ),
-              ),
           ],
-          const SizedBox(height: 11),
-          if (bubble.pending)
+          if (b.pending) ...[
+            const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
-                  child: TextButton(
-                    onPressed: () => controller.approve(bubble.approvalId, false),
-                    style: TextButton.styleFrom(
-                      foregroundColor: Ag.danger,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(11),
-                        side: BorderSide(color: Ag.danger.withOpacity(.45)),
-                      ),
-                    ),
-                    child: const Text('Tolak',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                  child: SolidButton(
+                    label: 'Tolak',
+                    tone: BtnTone.ghost,
+                    onPressed: () =>
+                        widget.controller.approve(b.approvalId, false),
                   ),
                 ),
-                const SizedBox(width: 9),
+                const SizedBox(width: 6),
                 Expanded(
                   flex: 2,
-                  child: TextButton(
-                    onPressed: () => controller.approve(bubble.approvalId, true),
-                    style: TextButton.styleFrom(
-                      backgroundColor: color.withOpacity(.20),
-                      foregroundColor: color,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(11),
-                        side: BorderSide(color: color.withOpacity(.55)),
-                      ),
-                    ),
-                    child: const Text('Izinkan',
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                  child: SolidButton(
+                    label: 'Izinkan',
+                    icon: Icons.check,
+                    onPressed: () =>
+                        widget.controller.approve(b.approvalId, true),
                   ),
                 ),
               ],
-            )
-          else
-            Text(
-              bubble.text,
-              style: const TextStyle(
-                  fontSize: 11.5, color: Ag.dimmer, fontWeight: FontWeight.w600),
             ),
+            const SizedBox(height: 4),
+            InkWell(
+              onTap: () => widget.controller.approve(b.approvalId, true, always: true),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 3),
+                child: Text('Selalu izinkan tool ini',
+                    style: TextStyle(fontSize: 10.5, color: Ag.dimmer)),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
-/// Papan ketik: chip model + sesi di atas, kotak input besar, kirim gradien.
+/// Composer: multiline, tombol lampiran, kirim/stop.
 class _Composer extends StatefulWidget {
   const _Composer({
     required this.controller,
@@ -665,7 +688,7 @@ class _Composer extends StatefulWidget {
     required this.online,
     required this.onSend,
     required this.onStop,
-    this.onSessionChanged,
+    required this.onAttach,
   });
 
   final TextEditingController controller;
@@ -674,7 +697,7 @@ class _Composer extends StatefulWidget {
   final bool online;
   final VoidCallback onSend;
   final VoidCallback onStop;
-  final VoidCallback? onSessionChanged;
+  final VoidCallback onAttach;
 
   @override
   State<_Composer> createState() => _ComposerState();
@@ -700,281 +723,99 @@ class _ComposerState extends State<_Composer> {
     if (has != _hasText) setState(() => _hasText = has);
   }
 
-  Future<void> _pickModel() async {
-    List<String> models = [];
-    String? err;
-    try {
-      final r = await Api.instance.post('/api/models', {});
-      models = (r['models'] as List? ?? [])
-          .map((m) => (m is Map ? m['id'] : m).toString())
-          .toList();
-    } catch (e) {
-      err = e.toString();
-    }
-    if (!mounted) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Ag.bgRaised,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: .62,
-          minChildSize: .35,
-          maxChildSize: .92,
-          builder: (ctx, scroll) => Column(
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 38, height: 4,
-                decoration: BoxDecoration(
-                  color: Ag.lineHi, borderRadius: BorderRadius.circular(2)),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 14, 18, 6),
-                child: Row(
-                  children: [
-                    const Icon(Icons.memory_rounded, size: 16, color: Ag.cyan),
-                    const SizedBox(width: 8),
-                    const Text('Pilih model',
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-                    const Spacer(),
-                    Text('${models.length}',
-                        style: const TextStyle(fontSize: 11, color: Ag.dimmer)),
-                  ],
-                ),
-              ),
-              if (err != null)
-                Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Text('Gagal ambil model: $err',
-                      style: const TextStyle(color: Ag.danger, fontSize: 12)),
-                ),
-              Expanded(
-                child: ListView.builder(
-                  controller: scroll,
-                  padding: const EdgeInsets.fromLTRB(10, 4, 10, 20),
-                  itemCount: models.length,
-                  itemBuilder: (_, i) {
-                    final id = models[i];
-                    final active = id == Api.instance.model;
-                    return ListTile(
-                      dense: true,
-                      onTap: () async {
-                        await Api.instance.saveModel(id);
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (mounted) setState(() {});
-                      },
-                      leading: Icon(
-                        active ? Icons.radio_button_checked : Icons.radio_button_off,
-                        size: 17,
-                        color: active ? Ag.cyan : Ag.dimmer,
-                      ),
-                      title: Text(id,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontFamily: 'monospace',
-                            color: active ? Ag.text : Ag.dim,
-                          )),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Future<void> _newSession() async {
-    try {
-      final r = await Api.instance.post('/api/sessions', {});
-      final id = (r['id'] ?? '').toString();
-      if (id.isEmpty) return;
-      await Api.instance.saveConnection(sessionId: id);
-      widget.chat.bubbles.clear();
-      await widget.chat.connect();
-      widget.onSessionChanged?.call();
-      if (mounted) setState(() {});
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Gagal sesi baru: $e')));
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final model = Api.instance.model;
-    final sid = Api.instance.cfg.sessionId;
     final pad = MediaQuery.of(context).viewInsets.bottom;
-
     return Container(
-      padding: EdgeInsets.fromLTRB(12, 8, 12, 10 + pad * 0),
+      padding: EdgeInsets.fromLTRB(10, 8, 10, 8 + pad * 0),
       decoration: const BoxDecoration(
         color: Ag.bgRaised,
         border: Border(top: BorderSide(color: Ag.line)),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _Chip(
-                  icon: Icons.memory_rounded,
-                  label: model.isEmpty ? 'pilih model' : model,
-                  tone: model.isEmpty ? Ag.clay : Ag.cyan,
-                  onTap: _pickModel,
-                ),
-                const SizedBox(width: 7),
-                _Chip(
-                  icon: Icons.add_comment_outlined,
-                  label: sid.isEmpty ? 'default' : sid,
-                  tone: Ag.dim,
-                  onTap: _newSession,
-                ),
-                if (!widget.online) ...[
-                  const SizedBox(width: 7),
-                  const _Chip(
-                    icon: Icons.wifi_off_rounded,
-                    label: 'offline',
-                    tone: Ag.danger,
-                  ),
-                ],
-              ],
-            ),
+          IconButton(
+            onPressed: widget.onAttach,
+            icon: const Icon(Icons.attach_file, size: 19),
+            color: Ag.dimmer,
+            tooltip: 'Lampiran',
+            splashRadius: 18,
+            constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
           ),
-          const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: Container(
-                  constraints: const BoxConstraints(maxHeight: 168),
-                  decoration: BoxDecoration(
-                    color: Ag.panel,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Ag.line),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  child: TextField(
-                    controller: widget.controller,
-                    minLines: 1,
-                    maxLines: 7,
-                    textCapitalization: TextCapitalization.sentences,
-                    textInputAction: TextInputAction.newline,
-                    style: const TextStyle(fontSize: 14, height: 1.45),
-                    decoration: const InputDecoration(
-                      hintText: 'Tanya atau perintah…',
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      filled: false,
-                      isDense: true,
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-                    ),
-                  ),
+          Expanded(
+            child: Container(
+              constraints: const BoxConstraints(maxHeight: 170),
+              decoration: BoxDecoration(
+                color: Ag.field,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: Ag.line),
+              ),
+              child: TextField(
+                controller: widget.controller,
+                minLines: 1,
+                maxLines: 8,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.newline,
+                style: const TextStyle(fontSize: 13.5, height: 1.45),
+                decoration: const InputDecoration(
+                  hintText: 'Tanya Myosa…',
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  filled: false,
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 11),
                 ),
               ),
-              const SizedBox(width: 8),
-              if (widget.busy)
-                _RoundBtn(icon: Icons.stop_rounded, color: Ag.danger, onTap: widget.onStop)
-              else
-                _RoundBtn(
-                  icon: Icons.arrow_upward_rounded,
-                  gradient: _hasText,
-                  onTap: _hasText ? widget.onSend : null,
-                ),
-            ],
+            ),
           ),
+          const SizedBox(width: 6),
+          if (widget.busy)
+            _SendBtn(icon: Icons.stop, danger: true, onTap: widget.onStop)
+          else
+            _SendBtn(
+              icon: Icons.arrow_upward,
+              enabled: _hasText && widget.online,
+              onTap: _hasText && widget.online ? widget.onSend : null,
+            ),
         ],
       ),
     );
   }
 }
 
-class _Chip extends StatelessWidget {
-  const _Chip({required this.icon, required this.label, required this.tone, this.onTap});
-  final IconData icon;
-  final String label;
-  final Color tone;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(9),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: tone.withOpacity(.10),
-          borderRadius: BorderRadius.circular(9),
-          border: Border.all(color: tone.withOpacity(.30)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 12, color: tone),
-            const SizedBox(width: 5),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 150),
-              child: Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontFamily: 'monospace',
-                  fontWeight: FontWeight.w600,
-                  color: tone,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RoundBtn extends StatelessWidget {
-  const _RoundBtn({
+class _SendBtn extends StatelessWidget {
+  const _SendBtn({
     required this.icon,
-    required this.onTap,
-    this.gradient = false,
-    this.color,
+    this.onTap,
+    this.enabled = true,
+    this.danger = false,
   });
+
   final IconData icon;
   final VoidCallback? onTap;
-  final bool gradient;
-  final Color? color;
+  final bool enabled;
+  final bool danger;
 
   @override
   Widget build(BuildContext context) {
-    final enabled = onTap != null;
+    final on = onTap != null;
     return InkWell(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(6),
       onTap: onTap,
       child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 160),
-        opacity: enabled ? 1 : .38,
+        duration: const Duration(milliseconds: 140),
+        opacity: on ? 1 : .35,
         child: Container(
-          width: 48,
-          height: 48,
+          width: 38,
+          height: 38,
           decoration: BoxDecoration(
-            gradient: gradient ? Ag.grad : null,
-            color: gradient ? null : (color ?? Ag.panel),
-            borderRadius: BorderRadius.circular(16),
-            border: gradient ? null : Border.all(color: Ag.line),
-            boxShadow: gradient ? Ag.glow(Ag.violet, blur: 18, y: 6) : null,
+            color: danger ? Ag.danger : (on ? Ag.violet : Ag.panel),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: on ? Colors.transparent : Ag.line),
           ),
-          child: Icon(icon, size: 21, color: Colors.white),
+          child: Icon(icon, size: 18, color: on ? Colors.white : Ag.dim),
         ),
       ),
     );
