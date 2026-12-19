@@ -1,0 +1,29 @@
+# --- Python backend ---
+backend/.venv/
+__pycache__/
+*.pyc
+*.log
+mock.log
+server.log
+
+# --- Flutter / Android ---
+app/build/
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/.idea/
+app/*.iml
+app/android/.gradle/
+app/android/local.properties
+app/android/app/*.iml
+
+# --- artefak rilis (pakai GitHub Releases, bukan git) ---
+*.apk
+*.aab
+
+# --- rahasia & data lokal ---
+.env
+*.key
+token.txt
+config.json
+.credentials

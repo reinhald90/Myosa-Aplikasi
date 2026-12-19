@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_summary">Izinkan Myosa Agent melihat layar dan menekan tombol atas permintaanmu</string>
+    <string name="accessibility_description">Myosa Agent memakai layanan ini agar agent bisa membaca isi layar dan melakukan tap, geser, atau ketik setelah kamu menyetujui setiap aksinya. Kamu bisa mematikannya kapan saja di Pengaturan > Aksesibilitas. Layanan ini tidak mengirim data apa pun tanpa perintah darimu.</string>
+</resources>
