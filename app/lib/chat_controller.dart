@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'api.dart';
+import 'attachment_model.dart';
 import 'history_models.dart';
 import 'models.dart';
 
@@ -19,6 +20,13 @@ class ChatController extends ChangeNotifier {
   bool busy = false;
   int steps = 0;
   double elapsed = 0;
+
+  /// Event lampiran terakhir dari server (dipakai UI untuk notifikasi).
+  Map<String, dynamic>? lastAttachmentEvent;
+
+  /// Antrean kirim yang sedang mengunggah lampiran (bisa dibatalkan).
+  Bubble? uploading;
+  bool _cancelUpload = false;
 
   WebSocketChannel? _ch;
   StreamSubscription? _sub;
@@ -140,6 +148,40 @@ class ChatController extends ChangeNotifier {
         busy = false;
         _add(Bubble(kind: BubbleKind.error, text: data['message'] as String? ?? 'error'));
         break;
+      case 'attachment.upload.completed':
+        // Server mengonfirmasi lampiran tersimpan: tandai bubble user terkait.
+        lastAttachmentEvent = data;
+        final metas = (data['attachments'] as List? ?? [])
+            .map((e) => Attachment.fromJson((e as Map).cast<String, dynamic>()))
+            .toList();
+        for (final b in bubbles.reversed) {
+          if (b.kind == BubbleKind.user) {
+            for (final m in metas) {
+              for (final a in b.attachments) {
+                if (a.id.isNotEmpty && a.id == m.id) {
+                  a.status = UploadStatus.uploaded;
+                  a.progress = 1;
+                }
+              }
+            }
+            break;
+          }
+        }
+        notifyListeners();
+        break;
+      case 'attachment.upload.failed':
+        lastAttachmentEvent = data;
+        final aid = (data['attachment_id'] ?? '').toString();
+        for (final b in bubbles.reversed) {
+          for (final a in b.attachments) {
+            if (a.id == aid) {
+              a.status = UploadStatus.failed;
+              a.error = (data['error'] ?? 'gagal').toString();
+            }
+          }
+        }
+        notifyListeners();
+        break;
       case 'pong':
         break;
     }
@@ -173,18 +215,116 @@ class ChatController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void send(String text) {
-    if (text.trim().isEmpty) return;
+  void send(String text, {List<Attachment> attachments = const []}) {
+    final list = attachments.where((a) => a.bytes.isNotEmpty || a.id.isNotEmpty).toList();
+    if (text.trim().isEmpty && list.isEmpty) return;
     if (_ch == null) {
       _add(Bubble(kind: BubbleKind.error, text: 'Belum tersambung ke server.'));
       return;
     }
-    _add(Bubble(kind: BubbleKind.user, text: text.trim()));
-    _ch!.sink.add(jsonEncode({
-      'type': 'message',
-      'text': text.trim(),
-      if (Api.instance.model.isNotEmpty) 'model': Api.instance.model,
-    }));
+    final bubble = Bubble(
+      kind: BubbleKind.user,
+      text: text.trim(),
+      attachments: list,
+      pending: list.isNotEmpty,
+    );
+    _add(bubble);
+
+    if (list.isEmpty) {
+      _sendOverWs(bubble, text.trim(), const []);
+      return;
+    }
+    _uploadThenSend(bubble, text.trim(), list);
+  }
+
+  /// Upload semua lampiran lebih dulu; pesan baru dikirim setelah semua
+  /// dikonfirmasi server. Gagal di percobaan ini -> tombol retry di bubble.
+  Future<void> _uploadThenSend(Bubble bubble, String text, List<Attachment> list) async {
+    uploading = bubble;
+    _cancelUpload = false;
+    notifyListeners();
+    for (final a in list) {
+      while (!a.ready) {
+        if (_cancelUpload) {
+          a.status = UploadStatus.cancelled;
+          break;
+        }
+        a.attempts++;
+        a.status = UploadStatus.uploading;
+        a.progress = 0;
+        a.error = '';
+        notifyListeners();
+        try {
+          final r = await Api.instance.uploadAttachment(
+            fileName: a.fileName,
+            mimeType: a.mimeType,
+            bytes: a.bytes,
+            sessionId: Api.instance.cfg.sessionId,
+            source: a.source,
+            onProgress: (sent, total) {
+              a.progress = total <= 0 ? 0 : (sent / total).clamp(0, 1);
+              notifyListeners();
+            },
+            isCancelled: () async => _cancelUpload,
+          );
+          final meta = (r['attachment'] as Map).cast<String, dynamic>();
+          a.id = (meta['attachment_id'] ?? '').toString();
+          a.size = (meta['file_size'] as num?)?.toInt() ?? a.bytes.length;
+          a.width = (meta['width'] as num?)?.toInt() ?? 0;
+          a.height = (meta['height'] as num?)?.toInt() ?? 0;
+          a.hasThumb = meta['has_thumb'] == true;
+          a.imageUrl = (meta['image_url'] ?? '').toString();
+          a.thumbnailUrl = meta['thumbnail_url']?.toString();
+          a.status = UploadStatus.uploaded;
+          a.progress = 1;
+        } catch (e) {
+          a.status = UploadStatus.failed;
+          a.error = '$e';
+          if (a.attempts < 3 && !_cancelUpload) {
+            await Future<void>.delayed(Duration(milliseconds: 600 * a.attempts));
+            continue;
+          }
+        }
+        notifyListeners();
+        break;
+      }
+      if (!a.ready) break;
+    }
+
+    final ok = list.every((a) => a.ready);
+    uploading = null;
+    bubble.pending = false;
+    notifyListeners();
+    if (ok) {
+      _sendOverWs(bubble, text, list);
+    }
+  }
+
+  /// Ulangi upload lampiran yang gagal pada bubble user terakhir.
+  Future<void> retry(Bubble bubble) async {
+    if (uploading != null) return;
+    bubble.pending = true;
+    await _uploadThenSend(bubble, bubble.text, bubble.attachments);
+  }
+
+  /// Batalkan upload yang sedang berjalan.
+  void cancelUpload() {
+    _cancelUpload = true;
+    notifyListeners();
+  }
+
+  void _sendOverWs(Bubble bubble, String text, List<Attachment> list) {
+    try {
+      _ch?.sink.add(jsonEncode({
+        'type': 'message',
+        'text': text,
+        if (list.isNotEmpty) 'attachment_ids': list.map((a) => a.id).toList(),
+        if (Api.instance.model.isNotEmpty) 'model': Api.instance.model,
+      }));
+    } catch (e) {
+      bubble.pending = false;
+      _add(Bubble(kind: BubbleKind.error, text: 'Gagal mengirim: $e'));
+    }
   }
 
   void approve(String approvalId, bool allow, {bool always = false}) {
@@ -225,10 +365,15 @@ class ChatController extends ChangeNotifier {
   void loadHistory(List<ChatMessage> msgs) {
     bubbles.clear();
     for (final m in msgs) {
-      if (m.content.trim().isEmpty) continue;
+      final atts = m.attachments
+          .map((j) => Attachment.fromJson(j))
+          .where((a) => a.id.isNotEmpty)
+          .toList();
+      if (m.content.trim().isEmpty && atts.isEmpty) continue;
       bubbles.add(Bubble(
         kind: m.isUser ? BubbleKind.user : BubbleKind.agent,
         text: m.content,
+        attachments: atts,
       ));
     }
     busy = false;

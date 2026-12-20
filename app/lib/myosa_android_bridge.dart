@@ -124,6 +124,20 @@ class MyosaAndroidBridge {
       _call('saf_write', {'name': name, 'content': content});
   Future<NativeResult> appFiles() => _call('app_files');
 
+  // ------------------------------------------------------------ screenshot
+
+  /// Minta persetujuan Android lalu aktifkan screen capture.
+  /// false = user menolak dialog (bukan error).
+  Future<NativeResult> screenshotStart() => _call('screenshot_start');
+
+  /// Ambil satu frame layar (butuh screenshotStart yang disetujui).
+  Future<NativeResult> screenshotCapture({int timeoutMs = 6000}) =>
+      _call('screenshot_capture', {'timeout_ms': timeoutMs});
+
+  Future<NativeResult> screenshotStop() => _call('screenshot_stop');
+
+  Future<NativeResult> screenshotStatus() => _call('screenshot_status');
+
   // ------------------------------------------------------------ terminal
 
   Future<NativeResult> shell(String command, {int timeoutMs = 30000}) =>

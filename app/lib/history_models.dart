@@ -42,15 +42,21 @@ class ChatSummary {
 
 /// Satu pesan dalam percakapan yang dibuka.
 class ChatMessage {
-  const ChatMessage(this.role, this.content);
+  const ChatMessage(this.role, this.content, {this.attachments = const []});
   final String role;
   final String content;
+
+  /// Metadata lampiran dari server (gambar menempel pada pesan ini).
+  final List<Map<String, dynamic>> attachments;
 
   bool get isUser => role == 'user';
 
   static ChatMessage fromJson(Map<String, dynamic> j) => ChatMessage(
         (j['role'] ?? '').toString(),
         (j['content'] ?? '').toString(),
+        attachments: ((j['attachments'] as List?) ?? const [])
+            .map((e) => (e as Map).cast<String, dynamic>())
+            .toList(),
       );
 }
 

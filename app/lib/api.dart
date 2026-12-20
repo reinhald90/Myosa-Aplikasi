@@ -145,6 +145,83 @@ class Api {
     return jsonDecode(text) as Map<String, dynamic>;
   }
 
+  /// Unggah lampiran chat (gambar/dokumen) ke attachment store backend.
+  ///
+  /// Memakai streamed request supaya progres kirim nyata bisa dilaporkan,
+  /// dan tidak pernah dianggap sukses sebelum server mengonfirmasi 200
+  /// dengan attachment_id. Lempar ApiException bila gagal.
+  Future<Map<String, dynamic>> uploadAttachment({
+    required String fileName,
+    required String mimeType,
+    required List<int> bytes,
+    String sessionId = '',
+    String source = 'upload',
+    void Function(double sent, double total)? onProgress,
+    Future<bool> Function()? isCancelled,
+  }) async {
+    final boundary = 'myosa${DateTime.now().microsecondsSinceEpoch}';
+    final head = utf8.encode('--$boundary\r\n'
+        'Content-Disposition: form-data; name="file"; filename="$fileName"\r\n'
+        'Content-Type: $mimeType\r\n\r\n');
+    final tail = utf8.encode('\r\n--$boundary--\r\n');
+    final total = head.length + bytes.length + tail.length;
+
+    final req = http.StreamedRequest(
+      'POST',
+      _u('/api/attachments', {
+        if (sessionId.isNotEmpty) 'session_id': sessionId,
+        'source': source,
+      }),
+    )
+      ..headers['X-Token'] = cfg.token
+      ..headers['Content-Type'] = 'multipart/form-data; boundary=$boundary'
+      ..contentLength = total;
+
+    var sent = 0;
+    void emit(int n) {
+      sent += n;
+      onProgress?.call(sent.toDouble(), total.toDouble());
+    }
+
+    const chunk = 32 * 1024;
+    var i = 0;
+    final parts = <List<int>>[head, bytes, tail];
+    for (final part in parts) {
+      while (i < part.length) {
+        if (isCancelled != null && await isCancelled()) {
+          throw ApiException('dibatalkan');
+        }
+        final end = (i + chunk < part.length) ? i + chunk : part.length;
+        final slice = part.sublist(i, end);
+        req.sink.add(slice);
+        emit(slice.length);
+        i = end;
+        await Future<void>.delayed(Duration.zero); // beri kesempatan UI update
+      }
+      i = 0;
+    }
+    req.sink.close();
+
+    final streamed = await req.send().timeout(const Duration(minutes: 3));
+    final text = await streamed.stream.bytesToString();
+    if (streamed.statusCode >= 400) throw ApiException(_errMsg(text, streamed.statusCode));
+    final data = jsonDecode(text) as Map<String, dynamic>;
+    if (data['attachment'] == null) {
+      throw ApiException('server tidak mengonfirmasi lampiran');
+    }
+    return data;
+  }
+
+  /// URL gambar lampiran yang bisa dimuat Image.network (token disertakan).
+  String attachmentUrl(String pathOrUrl) {
+    final p = pathOrUrl.startsWith('http') ? Uri.parse(pathOrUrl).path : pathOrUrl;
+    final sep = p.contains('?') ? '&' : '?';
+    return '${cfg.httpBase}$p${sep}token=${Uri.encodeQueryComponent(cfg.token)}';
+  }
+
+  /// Header untuk Image.network yang membutuhkan otorisasi.
+  Map<String, String> get imageHeaders => {'X-Token': cfg.token};
+
   String downloadUrl(String path) {
     final q = Uri.encodeQueryComponent(path);
     final t = Uri.encodeQueryComponent(cfg.token);

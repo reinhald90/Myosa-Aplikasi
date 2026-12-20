@@ -1,3 +1,5 @@
+import 'attachment_model.dart';
+
 enum BubbleKind { user, agent, tool, approval, error, notice }
 
 /// Satu potongan percakapan di layar chat.
@@ -14,6 +16,7 @@ class Bubble {
     this.pending = false,
     this.ok = true,
     this.ts,
+    this.attachments = const [],
   });
 
   final BubbleKind kind;
@@ -27,6 +30,9 @@ class Bubble {
   bool pending;
   bool ok;
   DateTime? ts;
+
+  /// Gambar/berkas yang menempel pada pesan ini (user atau agent).
+  final List<Attachment> attachments;
 
   String get argsPreview {
     if (args.isEmpty) return '';

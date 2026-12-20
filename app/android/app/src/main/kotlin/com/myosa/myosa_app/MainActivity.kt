@@ -46,12 +46,18 @@ class MainActivity : FlutterActivity() {
             "tts", "open_url", "dial", "share",
             "saf_pick", "saf_list", "saf_read", "saf_write", "file_pick",
             "app_files", "shell", "shell_cancel", "shell_cwd", "shell_cd", "shell_history",
+            "screenshot_start", "screenshot_capture", "screenshot_stop", "screenshot_status",
         )
     }
 
     /** Permintaan izin Android yang sedang menunggu jawaban user. */
     private var pendingPerm: MethodChannel.Result? = null
     private var pendingPermCode = 4201
+
+    /** Permintaan MediaProjection yang menunggu jawaban dialog sistem. */
+    private var pendingShot: MethodChannel.Result? = null
+    private var pendingShotCode = 4304
+    private val shotExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     override fun onResume() {
         super.onResume()
@@ -240,6 +246,17 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == pendingShotCode) {
+            val sink = pendingShot
+            pendingShot = null
+            MyosaScreenCaptureService.onConsent(resultCode, data)
+            sink?.success(org.json.JSONObject()
+                .put("ok", resultCode == RESULT_OK && data != null)
+                .put("running", MyosaScreenCaptureService.isRunning())
+                .put("cancelled", !(resultCode == RESULT_OK && data != null))
+                .toString())
+            return
+        }
         MyosaNativeActions.onActivityResult(this, requestCode, resultCode, data) { kind, o ->
             activityResultSink?.invoke(kind, o)
         }
@@ -329,6 +346,38 @@ class MainActivity : FlutterActivity() {
             "shell_cd" -> ok(MyCommandExecutor.setCwd(this, (a["path"] as? String) ?: ""))
             "shell_history" -> ok(org.json.JSONObject().put("ok", true)
                 .put("history", MyCommandExecutor.historyList()))
+
+            "screenshot_start" -> {
+                if (pendingShot != null) {
+                    return err("masih ada permintaan screenshot yang menunggu")
+                }
+                pendingShot = result
+                val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
+                try {
+                    startActivityForResult(mpm.createScreenCaptureIntent(), pendingShotCode)
+                } catch (e: Exception) {
+                    pendingShot = null
+                    err("dialog persetujuan screenshot gagal: ${e.javaClass.simpleName}: ${e.message}")
+                }
+            }
+            "screenshot_capture" -> {
+                if (!MyosaScreenCaptureService.isRunning()) {
+                    return err("screen capture belum aktif. Tekan Screenshot dan setujui dialog Android.")
+                }
+                shotExecutor.execute {
+                    val out = MyosaScreenCaptureService.captureBlocking(
+                        (a["timeout_ms"] as? Number)?.toLong() ?: 6000)
+                    runOnUiThread { result.success(out.toString()) }
+                }
+            }
+            "screenshot_stop" -> {
+                MyosaScreenCaptureService.stop(this)
+                ok(org.json.JSONObject().put("ok", true).put("running", false))
+            }
+            "screenshot_status" -> ok(org.json.JSONObject()
+                .put("ok", true)
+                .put("running", MyosaScreenCaptureService.isRunning())
+                .put("android", Build.VERSION.SDK_INT))
 
             else -> err("operasi native tidak dikenal: $op")
         }

@@ -4,9 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'attachment_model.dart';
+import 'attachment_view.dart';
 import 'chat_controller.dart';
+import 'composer_attachments.dart';
 import 'markdown_view.dart';
 import 'models.dart';
+import 'screen_capture.dart';
 import 'theme.dart';
 
 /// Layar chat utama: workspace percakapan ala Hermes.
@@ -37,6 +41,7 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _autoScroll = true;
   bool _showJump = false;
   String _title = 'Percakapan baru';
+  final List<Attachment> _draft = [];
 
   @override
   void initState() {
@@ -97,16 +102,72 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _send() {
     final t = _input.text;
-    if (t.trim().isEmpty) return;
-    widget.controller.send(t);
+    if (t.trim().isEmpty && _draft.isEmpty) return;
+    widget.controller.send(t, attachments: List.of(_draft));
     _input.clear();
-    setState(() {});
+    setState(() => _draft.clear());
     _autoScroll = true;
     _jumpToBottom(animate: true);
-    if (_title == 'Percakapan baru') {
+    if (_title == 'Percakapan baru' && t.trim().isNotEmpty) {
       setState(() => _title =
           t.trim().length > 60 ? '${t.trim().substring(0, 60)}…' : t.trim());
     }
+  }
+
+  /// Pilih lampiran dari galeri/kamera (dialog sistem, bukan akses diam-diam).
+  Future<void> _attach() async {
+    final picked = await AttachSheet.show(context, onScreenshot: _screenshot);
+    if (picked == null || !mounted) return;
+    _addDraft(picked);
+  }
+
+  void _addDraft(PickedAttachment picked) {
+    if (_draft.length >= 6) {
+      _snack('Maksimal 6 lampiran per pesan');
+      return;
+    }
+    setState(() => _draft.add(picked.toAttachment()));
+  }
+
+  /// Screenshot: dialog persetujuan Android -> capture -> pratinjau -> aksi user.
+  Future<void> _screenshot() async {
+    final flow = ScreenCaptureFlow.instance;
+    final ok = await flow.start(context);
+    if (!mounted) return;
+    if (!ok) {
+      _snack(flow.error.isEmpty ? 'Screen capture tidak dimulai' : flow.error);
+      return;
+    }
+    var shot = await flow.capture();
+    while (shot != null) {
+      if (!mounted) return;
+      final img = shot;
+      // ignore: use_build_context_synchronously - dijaga `mounted` tepat di atas.
+      final choice = await ScreenshotPreviewDialog.show(context,
+          image: img, onRetake: () async => null);
+      if (!mounted) return;
+      if (choice == 'retake') {
+        final again = await flow.start(context);
+        if (!again) {
+          if (mounted) _snack(flow.error);
+          return;
+        }
+        shot = await flow.capture();
+        continue;
+      }
+      if (choice == 'send') {
+        final text = _input.text;
+        _input.clear();
+        widget.controller.send(text, attachments: [shot.toAttachment()]);
+        return;
+      }
+      if (choice == 'attach') {
+        _addDraft(shot);
+        return;
+      }
+      return;
+    }
+    if (mounted && shot == null) _snack(flow.error.isEmpty ? 'Screenshot gagal' : flow.error);
   }
 
   @override
@@ -169,14 +230,28 @@ class _ChatScreenState extends State<ChatScreen> {
               ],
             ),
           ),
+          AnimatedBuilder(
+            animation: ScreenCaptureFlow.instance,
+            builder: (_, __) {
+              final flow = ScreenCaptureFlow.instance;
+              if (!flow.active) return const SizedBox.shrink();
+              return CaptureActiveBar(
+                capturing: flow.capturing,
+                onStop: flow.stop,
+              );
+            },
+          ),
           _Composer(
             controller: _input,
             chat: c,
             busy: c.busy,
             online: c.state == ConnState.online,
+            draft: _draft,
+            onRemoveDraft: (a) => setState(() => _draft.remove(a)),
             onSend: _send,
             onStop: c.stop,
-            onAttach: () => _snack('Lampiran: pilih berkas dari tab FILES lalu kirim path-nya'),
+            onAttach: _attach,
+            onCancelUpload: c.cancelUpload,
           ),
         ],
       ),
@@ -354,6 +429,10 @@ class _MessageRow extends StatelessWidget {
   Widget build(BuildContext context) {
     switch (bubble.kind) {
       case BubbleKind.user:
+        final atts = bubble.attachments;
+        final failed = atts.any((a) =>
+            a.status == UploadStatus.failed || a.status == UploadStatus.cancelled);
+        final uploadingNow = atts.any((a) => a.busy);
         return Align(
           alignment: Alignment.centerRight,
           child: Container(
@@ -364,8 +443,70 @@ class _MessageRow extends StatelessWidget {
               borderRadius: BorderRadius.circular(6),
               border: const Border(left: BorderSide(color: Ag.violet, width: 2)),
             ),
-            child: Text(bubble.text,
-                style: const TextStyle(fontSize: 13.5, height: 1.5, color: Ag.text)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (atts.isNotEmpty) AttachmentStrip(items: atts),
+                if (bubble.text.isNotEmpty)
+                  Text(bubble.text,
+                      style: const TextStyle(fontSize: 13.5, height: 1.5, color: Ag.text)),
+                if (uploadingNow)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.6,
+                            color: Ag.violet,
+                            value: atts.isEmpty
+                                ? null
+                                : atts.map((a) => a.progress).reduce((x, y) => x < y ? x : y),
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        const Text('Mengunggah…',
+                            style: TextStyle(fontSize: 10.5, color: Ag.dimmer)),
+                        const Spacer(),
+                        InkWell(
+                          onTap: controller.cancelUpload,
+                          child: const Text('Batal',
+                              style: TextStyle(fontSize: 10.5, color: Ag.danger)),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (failed)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.error_outline, size: 13, color: Ag.danger),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            atts.firstWhere((a) => a.error.isNotEmpty,
+                                orElse: () => atts.first).error,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 10.5, color: Ag.danger),
+                          ),
+                        ),
+                        InkWell(
+                          onTap: () => controller.retry(bubble),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 4),
+                            child: Text('Coba lagi',
+                                style: TextStyle(fontSize: 10.5, color: Ag.violet)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           ),
         );
 
@@ -384,9 +525,16 @@ class _MessageRow extends StatelessWidget {
                     width: 18, filterQuality: FilterQuality.medium),
               ),
               Expanded(
-                child: bubble.text.isEmpty
+                child: bubble.text.isEmpty && bubble.attachments.isEmpty
                     ? const _ThinkingDots()
-                    : MarkdownView(bubble.text),
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (bubble.attachments.isNotEmpty)
+                            AttachmentStrip(items: bubble.attachments),
+                          if (bubble.text.isNotEmpty) MarkdownView(bubble.text),
+                        ],
+                      ),
               ),
             ],
           ),
@@ -679,7 +827,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
   }
 }
 
-/// Composer: multiline, tombol lampiran, kirim/stop.
+/// Composer: multiline, tombol lampiran, pratinjau lampiran, kirim/stop.
 class _Composer extends StatefulWidget {
   const _Composer({
     required this.controller,
@@ -689,6 +837,9 @@ class _Composer extends StatefulWidget {
     required this.onSend,
     required this.onStop,
     required this.onAttach,
+    this.draft = const [],
+    this.onRemoveDraft,
+    this.onCancelUpload,
   });
 
   final TextEditingController controller;
@@ -698,6 +849,9 @@ class _Composer extends StatefulWidget {
   final VoidCallback onSend;
   final VoidCallback onStop;
   final VoidCallback onAttach;
+  final List<Attachment> draft;
+  final void Function(Attachment)? onRemoveDraft;
+  final VoidCallback? onCancelUpload;
 
   @override
   State<_Composer> createState() => _ComposerState();
@@ -719,8 +873,15 @@ class _ComposerState extends State<_Composer> {
   }
 
   void _watch() {
-    final has = widget.controller.text.trim().isNotEmpty;
+    final has = widget.controller.text.trim().isNotEmpty ||
+        widget.draft.isNotEmpty;
     if (has != _hasText) setState(() => _hasText = has);
+  }
+
+  @override
+  void didUpdateWidget(covariant _Composer old) {
+    super.didUpdateWidget(old);
+    _watch();
   }
 
   @override
@@ -732,53 +893,67 @@ class _ComposerState extends State<_Composer> {
         color: Ag.bgRaised,
         border: Border(top: BorderSide(color: Ag.line)),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          IconButton(
-            onPressed: widget.onAttach,
-            icon: const Icon(Icons.attach_file, size: 19),
-            color: Ag.dimmer,
-            tooltip: 'Lampiran',
-            splashRadius: 18,
-            constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
-          ),
-          Expanded(
-            child: Container(
-              constraints: const BoxConstraints(maxHeight: 170),
-              decoration: BoxDecoration(
-                color: Ag.field,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: Ag.line),
+          if (widget.draft.isNotEmpty && widget.onRemoveDraft != null)
+            AttachmentPreviewRow(
+              items: widget.draft,
+              onRemove: widget.onRemoveDraft!,
+            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              IconButton(
+                onPressed: widget.onAttach,
+                icon: const Icon(Icons.add_circle_outline, size: 21),
+                color: Ag.dimmer,
+                tooltip: 'Lampiran (galeri, kamera, screenshot)',
+                splashRadius: 18,
+                constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
               ),
-              child: TextField(
-                controller: widget.controller,
-                minLines: 1,
-                maxLines: 8,
-                textCapitalization: TextCapitalization.sentences,
-                textInputAction: TextInputAction.newline,
-                style: const TextStyle(fontSize: 13.5, height: 1.45),
-                decoration: const InputDecoration(
-                  hintText: 'Tanya Myosa…',
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  filled: false,
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+              Expanded(
+                child: Container(
+                  constraints: const BoxConstraints(maxHeight: 170),
+                  decoration: BoxDecoration(
+                    color: Ag.field,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: Ag.line),
+                  ),
+                  child: TextField(
+                    controller: widget.controller,
+                    minLines: 1,
+                    maxLines: 8,
+                    textCapitalization: TextCapitalization.sentences,
+                    textInputAction: TextInputAction.newline,
+                    onChanged: (_) => _watch(),
+                    style: const TextStyle(fontSize: 13.5, height: 1.45),
+                    decoration: InputDecoration(
+                      hintText: widget.draft.isEmpty
+                          ? 'Tanya Myosa…'
+                          : 'Tambah keterangan untuk lampiran…',
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      filled: false,
+                      isDense: true,
+                      contentPadding:
+                          const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+                    ),
+                  ),
                 ),
               ),
-            ),
+              const SizedBox(width: 6),
+              if (widget.busy)
+                _SendBtn(icon: Icons.stop, danger: true, onTap: widget.onStop)
+              else
+                _SendBtn(
+                  icon: Icons.arrow_upward,
+                  enabled: _hasText && widget.online,
+                  onTap: _hasText && widget.online ? widget.onSend : null,
+                ),
+            ],
           ),
-          const SizedBox(width: 6),
-          if (widget.busy)
-            _SendBtn(icon: Icons.stop, danger: true, onTap: widget.onStop)
-          else
-            _SendBtn(
-              icon: Icons.arrow_upward,
-              enabled: _hasText && widget.online,
-              onTap: _hasText && widget.online ? widget.onSend : null,
-            ),
         ],
       ),
     );

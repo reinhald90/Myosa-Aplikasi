@@ -108,7 +108,10 @@ def all_records() -> list[dict]:
 def summary(rec: dict) -> dict:
     msgs = rec.get("messages") or []
     last = ""
+    has_image = False
     for m in reversed(msgs):
+        if m.get("attachments"):
+            has_image = True
         c = (m.get("content") or "").strip()
         if c:
             last = c.replace("\n", " ")[:120]
@@ -121,6 +124,7 @@ def summary(rec: dict) -> dict:
         "messages": len(msgs),
         "preview": last,
         "mode": rec.get("mode", "dev"),
+        "has_image": has_image,
     }
 
 

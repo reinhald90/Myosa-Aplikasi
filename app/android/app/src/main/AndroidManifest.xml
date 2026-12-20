@@ -8,6 +8,11 @@
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
+    <!-- Screenshot layar lewat MediaProjection: selalu ada dialog persetujuan
+         sistem, plus notifikasi berjalan selama capture aktif (Android 10+). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+
     <!--
       Izin runtime: hanya dipakai fitur yang benar-benar dipanggil user.
       Semua diminta lewat dialog Android biasa, tidak diam-diam.
@@ -71,6 +76,11 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <service
+            android:name=".MyosaScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
         <service
             android:name=".MyosaNotificationService"
