@@ -66,17 +66,17 @@ class Ag {
         fontFamily: 'Inter',
         fontFamilyFallback: const ['Roboto', 'sans-serif'],
       ).copyWith(
-        bodyLarge: const TextStyle(
+        bodyLarge: const TextStyle(fontFamily: 'Inter', 
             fontSize: 14.5, height: 1.6, color: text, letterSpacing: -0.1),
-        bodyMedium: const TextStyle(
+        bodyMedium: const TextStyle(fontFamily: 'Inter', 
             fontSize: 14, height: 1.58, color: text, letterSpacing: -0.1),
-        bodySmall: const TextStyle(fontSize: 12, height: 1.45, color: dim),
-        titleMedium: const TextStyle(
+        bodySmall: const TextStyle(fontFamily: 'Inter', fontSize: 12, height: 1.45, color: dim),
+        titleMedium: const TextStyle(fontFamily: 'Inter', 
             fontSize: 14.5, fontWeight: FontWeight.w600, color: text,
             letterSpacing: -0.2),
-        titleSmall: const TextStyle(
+        titleSmall: const TextStyle(fontFamily: 'Inter', 
             fontSize: 12.5, fontWeight: FontWeight.w600, color: text),
-        labelSmall: const TextStyle(
+        labelSmall: const TextStyle(fontFamily: 'Inter', 
             fontSize: 10.5, fontWeight: FontWeight.w500, color: dimmer,
             letterSpacing: .2),
       ),

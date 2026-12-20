@@ -16,35 +16,7 @@ class MarkdownView extends StatelessWidget {
     return MarkdownBody(
       data: text,
       selectable: true,
-      styleSheet: MarkdownStyleSheet(
-        p: TextStyle(fontSize: compact ? 12.5 : 13.5, height: 1.62, color: Ag.text),
-        h1: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Ag.text),
-        h2: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Ag.text),
-        h3: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Ag.text),
-        listBullet: const TextStyle(fontSize: 13, color: Ag.dim, height: 1.5),
-        code: const TextStyle(
-          fontFamily: Ag.mono, fontSize: 11.5, color: Ag.text, backgroundColor: Ag.field),
-        codeblockDecoration: BoxDecoration(
-          color: Ag.field,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: Ag.line),
-        ),
-        codeblockPadding: const EdgeInsets.all(10),
-        blockquote: const TextStyle(color: Ag.dim, fontSize: 12.5),
-        blockquoteDecoration: const BoxDecoration(
-          border: Border(left: BorderSide(color: Ag.accentSoft, width: 2)),
-        ),
-        horizontalRuleDecoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: Ag.line)),
-        ),
-        a: const TextStyle(color: Ag.violet, decoration: TextDecoration.none),
-        strong: const TextStyle(fontWeight: FontWeight.w700, color: Ag.text),
-        em: const TextStyle(fontStyle: FontStyle.italic, color: Ag.dim),
-        tableHead: const TextStyle(fontWeight: FontWeight.w600, fontSize: 11.5, color: Ag.text),
-        tableBody: const TextStyle(fontSize: 11.5, color: Ag.dim),
-        tableBorder: TableBorder.all(color: Ag.line),
-        blockSpacing: 8,
-      ),
+      styleSheet: myosaMarkdownStyle(compact: compact),
       builders: {'code': _CodeBuilder()},
       onTapLink: (text, href, title) async {
         if (href == null) return;
@@ -135,3 +107,38 @@ class _CodeBlock extends StatelessWidget {
     );
   }
 }
+
+/// Stylesheet markdown Myosa (dipakai MarkdownView dan diuji langsung).
+///
+/// Semua teks memakai Inter; hanya blok kode yang memakai monospace.
+MarkdownStyleSheet myosaMarkdownStyle({bool compact = false}) =>
+    MarkdownStyleSheet(
+
+        p: TextStyle(fontFamily: 'Inter', fontSize: compact ? 12.5 : 13.5, height: 1.62, color: Ag.text),
+        h1: const TextStyle(fontFamily: 'Inter', fontSize: 17, fontWeight: FontWeight.w700, color: Ag.text),
+        h2: const TextStyle(fontFamily: 'Inter', fontSize: 15, fontWeight: FontWeight.w700, color: Ag.text),
+        h3: const TextStyle(fontFamily: 'Inter', fontSize: 13.5, fontWeight: FontWeight.w600, color: Ag.text),
+        listBullet: const TextStyle(fontFamily: 'Inter', fontSize: 13, color: Ag.dim, height: 1.5),
+        code: const TextStyle(
+          fontFamily: Ag.mono, fontSize: 11.5, color: Ag.text, backgroundColor: Ag.field),
+        codeblockDecoration: BoxDecoration(
+          color: Ag.field,
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: Ag.line),
+        ),
+        codeblockPadding: const EdgeInsets.all(10),
+        blockquote: const TextStyle(fontFamily: 'Inter', color: Ag.dim, fontSize: 12.5),
+        blockquoteDecoration: const BoxDecoration(
+          border: Border(left: BorderSide(color: Ag.accentSoft, width: 2)),
+        ),
+        horizontalRuleDecoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: Ag.line)),
+        ),
+        a: const TextStyle(fontFamily: 'Inter', color: Ag.violet, decoration: TextDecoration.none),
+        strong: const TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700, color: Ag.text),
+        em: const TextStyle(fontFamily: 'Inter', fontStyle: FontStyle.italic, color: Ag.dim),
+        tableHead: const TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w600, fontSize: 11.5, color: Ag.text),
+        tableBody: const TextStyle(fontFamily: 'Inter', fontSize: 11.5, color: Ag.dim),
+        tableBorder: TableBorder.all(color: Ag.line),
+        blockSpacing: 8
+    );
