@@ -15,6 +15,9 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import com.myosa.myosa_app.native.MyosaAccessibilityState
+import com.myosa.myosa_app.native.NativeEventManager
+import com.myosa.myosa_app.native.PermissionManager
 
 /**
  * Jembatan Dart <-> Android.
@@ -29,6 +32,22 @@ import io.flutter.plugin.common.MethodChannel
  */
 class MainActivity : FlutterActivity() {
     private val channelName = "myosa/device"
+
+    companion object {
+        /**
+         * Aksi `native:*` yang boleh diminta backend. Sengaja hanya operasi
+         * yang jelas dan terbatas: tidak ada shell bebas, tidak ada akses
+         * langsung ke API perangkat tanpa izin user.
+         */
+        val NATIVE_ALLOWLIST: Set<String> = setOf(
+            "info", "battery", "storage", "network", "permissions", "sensors", "sensor",
+            "camera_info", "camera", "location", "contacts", "sms",
+            "toast", "vibrate", "notification", "clipboard_get", "clipboard_set",
+            "tts", "open_url", "dial", "share",
+            "saf_pick", "saf_list", "saf_read", "saf_write", "file_pick",
+            "app_files", "shell", "shell_cancel", "shell_cwd", "shell_cd", "shell_history",
+        )
+    }
 
     /** Permintaan izin Android yang sedang menunggu jawaban user. */
     private var pendingPerm: MethodChannel.Result? = null
@@ -54,10 +73,10 @@ class MainActivity : FlutterActivity() {
                     ch.setMethodCallHandler { call, result -> handle(call, result) }
                 }
         // Aliran langsung: status jaringan & sensor (EventChannel).
-        EventChannel(flutterEngine.dartExecutor.binaryMessenger, MyosaEventStreams.NETWORK_CHANNEL)
-            .setStreamHandler(MyosaEventStreams.NetworkHandler(this))
-        EventChannel(flutterEngine.dartExecutor.binaryMessenger, MyosaEventStreams.SENSOR_CHANNEL)
-            .setStreamHandler(MyosaEventStreams.SensorHandler(this))
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, NativeEventManager.NETWORK_CHANNEL)
+            .setStreamHandler(NativeEventManager.NetworkHandler(this))
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, NativeEventManager.SENSOR_CHANNEL)
+            .setStreamHandler(NativeEventManager.SensorHandler(this))
     }
 
     private fun isAccessibilityEnabled(): Boolean {
@@ -109,6 +128,13 @@ class MainActivity : FlutterActivity() {
                 result.success(list.associateWith { p ->
                     ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
                 })
+            }
+
+            // Status nyata tiap fitur native: granted / not_granted / unsupported ...
+            "featureStatus" -> {
+                MyosaAccessibilityState.enabled = isAccessibilityEnabled()
+                MyosaAccessibilityState.running = MyosaAccessibilityService.instance != null
+                result.success(PermissionManager.allStatuses(this).toString())
             }
 
             "openApp" -> {
@@ -232,6 +258,11 @@ class MainActivity : FlutterActivity() {
         val a = call.argument<Map<String, Any?>>("args") ?: emptyMap()
         fun ok(o: org.json.JSONObject) = result.success(o.toString())
         fun err(msg: String) = result.success(org.json.JSONObject().put("ok", false).put("error", msg).toString())
+        // Allowlist: server hanya boleh meminta aksi native yang dikenal.
+        // Aksi lain ditolak (bukan dijalankan diam-diam).
+        if (op !in NATIVE_ALLOWLIST) {
+            return err("aksi native tidak diizinkan: ${op.ifEmpty { "(kosong)" }}")
+        }
         val b = MyosaAndroidBridge
 
         when (op) {

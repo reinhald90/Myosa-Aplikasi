@@ -28,6 +28,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
   Map<String, dynamic> _cam = {};
   Map<String, dynamic> _perms = {};
   Map<String, dynamic> _net = {};
+  Map<String, dynamic> _featureStatus = {};
   bool _loading = false;
 
   static const _quick = [
@@ -122,6 +123,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
     final cam = await b.cameraInfo();
     final perms = await b.permissions();
     final net = await b.network();
+    final feat = await b.featureStatus();
     if (!mounted) return;
     setState(() {
       _loading = false;
@@ -130,6 +132,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
       _cam = cam.data;
       _perms = perms.data;
       _net = net.data;
+      _featureStatus = feat;
     });
   }
 
@@ -144,6 +147,9 @@ class _DeviceScreenState extends State<DeviceScreen> {
       _last = r;
     });
     if (op == 'info' || op == 'sensors') _load();
+    // Hasil nyata dari Android: status izin bisa berubah setelah dialog.
+    final feat = await MyosaAndroidBridge.instance.featureStatus();
+    if (mounted && feat.isNotEmpty) setState(() => _featureStatus = feat);
   }
 
   static String _bytes(num b) {
@@ -312,6 +318,33 @@ class _DeviceScreenState extends State<DeviceScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SectionLabel('izin & layanan', icon: Icons.verified_user_outlined),
+              if (_featureStatus.isNotEmpty) ...[
+                const Text('STATUS FITUR NATIVE',
+                    style: TextStyle(fontSize: 9.5, letterSpacing: 1, color: Ag.dimmer)),
+                const SizedBox(height: 4),
+                ..._featureStatus.entries
+                    .where((e) => e.value is Map)
+                    .take(8)
+                    .map((e) {
+                  final m = e.value as Map;
+                  final st = (m['status'] ?? '').toString();
+                  final label = switch (st) {
+                    'granted' => 'Granted',
+                    'not_granted' => 'Not granted',
+                    'permission_required' => 'Permission required',
+                    'unsupported' => 'Unsupported',
+                    'temporarily_unavailable' => 'Temporarily unavailable',
+                    _ => st.isEmpty ? '-' : st,
+                  };
+                  final color = switch (st) {
+                    'granted' => Ag.sage,
+                    'not_granted' || 'permission_required' => Ag.clay,
+                    _ => Ag.dimmer,
+                  };
+                  return StatRow(e.key, label, valueColor: color);
+                }),
+                const SizedBox(height: 8),
+              ],
               ...(_perms.entries
                   .where((e) => e.value is bool)
                   .map((e) => StatRow(

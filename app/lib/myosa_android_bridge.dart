@@ -146,6 +146,18 @@ class MyosaAndroidBridge {
     }
   }
 
+  /// Status nyata tiap fitur native: granted / not_granted / unsupported /
+  /// permission_required / temporarily_unavailable. Bukan tebakan UI.
+  Future<Map<String, dynamic>> featureStatus() async {
+    try {
+      final raw = await _ch.invokeMethod<String>('featureStatus');
+      if (raw == null) return {};
+      return jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return {};
+    }
+  }
+
   /// Jalankan satu operasi `native:*` dari backend dengan args mentah.
   Future<Map<String, dynamic>> runAction(String op, Map<String, dynamic> args) async {
     final r = await _call(op, args);

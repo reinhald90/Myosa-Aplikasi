@@ -1,28 +1,27 @@
-package com.myosa.myosa_app
+package com.myosa.myosa_app.native
 
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import io.flutter.plugin.common.EventChannel
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Aliran data langsung (EventChannel) untuk pemantauan jaringan dan sensor.
- * Semua event berasal dari sistem Android, bukan data karangan.
+ * NativeEventManager — semua EventChannel (streaming status perangkat).
+ * Data berasal dari callback sistem Android, bukan data karangan.
  */
-class MyosaEventStreams {
+object NativeEventManager {
 
-    companion object {
-        const val NETWORK_CHANNEL = "myosa/native/network"
-        const val SENSOR_CHANNEL = "myosa/native/sensors"
-    }
+    const val NETWORK_CHANNEL = "myosa/native/network"
+    const val SENSOR_CHANNEL = "myosa/native/sensors"
 
     // ------------------------------------------------------------ jaringan
 
@@ -91,11 +90,11 @@ class MyosaEventStreams {
 
         override fun onSensorChanged(e: SensorEvent) {
             if (!active.get()) return
-            val values = org.json.JSONArray()
+            val values = JSONArray()
             for (v in e.values) values.put(v.toDouble())
             sink?.success(JSONObject()
                 .put("type", e.sensor.type)
-                .put("name", MyosaAndroidBridge.sensorTypeName(e.sensor.type))
+                .put("name", SensorManagerModule.typeName(e.sensor.type))
                 .put("values", values)
                 .put("timestamp_ns", e.timestamp)
                 .toString())
