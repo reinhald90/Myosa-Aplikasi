@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'design_tokens.dart';
 
 /// Palet IDE-style: charcoal padat, aksen violet terbatas, garis tipis.
 class Ag {
@@ -355,6 +356,263 @@ class Tag extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Pil status kecil: titik berwarna + teks mono. Dipakai di header chat,
+/// drawer, dan About. Radius penuh (pill) supaya terasa lebih lembut dari Tag.
+class StatusPill extends StatelessWidget {
+  const StatusPill({
+    super.key,
+    required this.label,
+    required this.color,
+    this.compact = false,
+    this.icon,
+  });
+
+  final String label;
+  final Color color;
+  final bool compact;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: compact ? 2 : 3),
+      decoration: BoxDecoration(
+        color: color.withOpacity(.10),
+        borderRadius: Ds.brPill,
+        border: Border.all(color: color.withOpacity(.28), width: 1),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null)
+            Icon(icon, size: 9, color: color)
+          else
+            Container(
+              width: 5,
+              height: 5,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: Ag.mono,
+                fontSize: compact ? 8.5 : 9.5,
+                height: 1.2,
+                fontWeight: FontWeight.w600,
+                color: color,
+                letterSpacing: .2,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Avatar agen: logo resmi di dalam lingkaran bergaris tipis.
+class MyosaAvatar extends StatelessWidget {
+  const MyosaAvatar({super.key, this.size = 28, this.active = false});
+
+  final double size;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      padding: EdgeInsets.all(size * .13),
+      decoration: BoxDecoration(
+        color: Ag.panelHi,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: active ? Ag.violet.withOpacity(.7) : Ag.lineHi,
+          width: 1,
+        ),
+      ),
+      child: Image.asset('assets/img/myosa_logo.png',
+          filterQuality: FilterQuality.medium),
+    );
+  }
+}
+
+/// Kartu saran aksi untuk layar kosong / onboarding.
+class SuggestionCard extends StatelessWidget {
+  const SuggestionCard({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final card = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      decoration: BoxDecoration(
+        color: Ag.panel,
+        borderRadius: Ds.brMd,
+        border: Border.all(color: Ag.line, width: 1),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: Ag.violet.withOpacity(.10),
+              borderRadius: Ds.brSm,
+              border: Border.all(color: Ag.violet.withOpacity(.26)),
+            ),
+            child: Icon(icon, size: 15, color: Ag.violet),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 12.5, fontWeight: FontWeight.w600, color: Ag.text)),
+                const SizedBox(height: 2),
+                Text(subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: Ag.dimmer, height: 1.35)),
+              ],
+            ),
+          ),
+          const Icon(Icons.arrow_outward_rounded, size: 14, color: Ag.dimmer),
+        ],
+      ),
+    );
+    return Pressable(onTap: onTap, borderRadius: Ds.brMd, child: card);
+  }
+}
+
+/// Pembungkus sentuh: sedikit mengecil saat ditekan (umpan balik halus)
+/// dan tetap aman untuk widget tanpa onTap.
+class Pressable extends StatefulWidget {
+  const Pressable({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.onLongPress,
+    this.borderRadius = Ds.brSm,
+    this.scale = .985,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final BorderRadius borderRadius;
+  final double scale;
+
+  @override
+  State<Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<Pressable> {
+  bool _down = false;
+
+  void _set(bool v) {
+    if (!mounted || _down == v) return;
+    setState(() => _down = v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onTap != null || widget.onLongPress != null;
+    return GestureDetector(
+      onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
+      onTapDown: enabled ? (_) => _set(true) : null,
+      onTapUp: enabled ? (_) => _set(false) : null,
+      onTapCancel: enabled ? () => _set(false) : null,
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedScale(
+        scale: _down ? widget.scale : 1,
+        duration: Ds.fast,
+        curve: Ds.ease,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Animasi masuk: naik tipis + memudar. Dipakai untuk pesan dan kartu.
+class FadeSlideIn extends StatelessWidget {
+  const FadeSlideIn({
+    super.key,
+    required this.child,
+    this.delay = Duration.zero,
+    this.offset = 10,
+  });
+
+  final Widget child;
+  final Duration delay;
+  final double offset;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Ds.base + delay,
+      curve: Ds.ease,
+      builder: (_, t, c) {
+        final v = ((t * (Ds.base.inMilliseconds + delay.inMilliseconds) -
+                    delay.inMilliseconds) /
+                Ds.base.inMilliseconds)
+            .clamp(0.0, 1.0);
+        return Opacity(
+          opacity: v,
+          child: Transform.translate(offset: Offset(0, offset * (1 - v)), child: c),
+        );
+      },
+      child: child,
+    );
+  }
+}
+
+/// Garis pemisah halus dengan label opsional di tengah.
+class SoftDivider extends StatelessWidget {
+  const SoftDivider({super.key, this.label});
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) {
+    if (label == null) {
+      return Container(height: 1, color: Ag.line);
+    }
+    return Row(
+      children: [
+        const Expanded(child: Divider(color: Ag.line, height: 1)),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Text(label!.toUpperCase(),
+              style: const TextStyle(
+                  fontSize: 9, letterSpacing: 1, color: Ag.dimmer,
+                  fontWeight: FontWeight.w600)),
+        ),
+        const Expanded(child: Divider(color: Ag.line, height: 1)),
+      ],
     );
   }
 }

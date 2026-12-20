@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'agent_models.dart';
 import 'api.dart';
+import 'app_version.dart';
 import 'features_api.dart';
 import 'theme.dart';
 
@@ -60,10 +61,27 @@ class _AboutScreenState extends State<AboutScreen> {
                   style: TextStyle(
                       fontSize: 18, fontWeight: FontWeight.w700, color: Ag.text)),
               const SizedBox(height: 3),
-              Text(
-                'versi backend ${info?['version'] ?? '-'}',
-                style: const TextStyle(
-                    fontFamily: Ag.mono, fontSize: 10.5, color: Ag.dimmer),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  StatusPill(
+                    label: 'app v${AppVersion.label}',
+                    color: Ag.violet,
+                    compact: true,
+                  ),
+                  const SizedBox(width: 6),
+                  StatusPill(
+                    label: 'backend ${info?['version'] ?? '-'}',
+                    color: Ag.sage,
+                    compact: true,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                AppVersion.codename,
+                style: TextStyle(
+                    fontFamily: Ag.mono, fontSize: 10, color: Ag.dimmer),
               ),
               const SizedBox(height: 8),
               const Text(

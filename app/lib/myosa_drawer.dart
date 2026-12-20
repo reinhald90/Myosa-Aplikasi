@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'agent_models.dart';
 import 'api.dart';
 import 'failover.dart';
+import 'app_version.dart';
+import 'design_tokens.dart';
 import 'history_models.dart';
 import 'theme.dart';
 
@@ -33,12 +35,16 @@ class MyosaDrawer extends StatefulWidget {
     required this.activeSessionId,
     required this.onOpenSession,
     this.currentTitle = '',
+    this.activeTarget = NavTarget.newChat,
   });
 
   final Future<void> Function(NavTarget) onNavigate;
   final Future<void> Function(String id) onOpenSession;
   final String activeSessionId;
   final String currentTitle;
+
+  /// Layar yang sedang terbuka, dipakai untuk menyorot item menu.
+  final NavTarget activeTarget;
 
   @override
   State<MyosaDrawer> createState() => _MyosaDrawerState();
@@ -285,6 +291,12 @@ class _MyosaDrawerState extends State<MyosaDrawer> {
                           fontFamily: Ag.mono, fontSize: 9.5, color: Ag.dimmer),
                     ),
                   ),
+                  const SizedBox(width: 6),
+                  const StatusPill(
+                    label: 'v${AppVersion.name}',
+                    color: Ag.violet,
+                    compact: true,
+                  ),
                 ],
               ),
             ),
@@ -311,20 +323,37 @@ class _MyosaDrawerState extends State<MyosaDrawer> {
       );
 
   Widget _item(IconData icon, String label, NavTarget target, {Widget? trailing}) {
+    final active = widget.activeTarget == target;
     return Semantics(
       button: true,
+      selected: active,
       label: label,
-      child: InkWell(
+      child: Pressable(
         onTap: () => _go(target),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        borderRadius: Ds.brSm,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          decoration: BoxDecoration(
+            color: active ? Ag.violet.withOpacity(.12) : Colors.transparent,
+            borderRadius: Ds.brSm,
+            border: Border.all(
+              color: active ? Ag.violet.withOpacity(.28) : Colors.transparent,
+            ),
+          ),
           child: Row(
             children: [
-              Icon(icon, size: 16, color: Ag.dim),
+              Icon(icon, size: 16, color: active ? Ag.violet : Ag.dim),
               const SizedBox(width: 11),
               Expanded(
                 child: Text(label,
-                    style: const TextStyle(fontSize: 12.5, color: Ag.text)),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: Ag.text,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                    )),
               ),
               if (trailing != null) trailing,
             ],

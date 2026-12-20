@@ -309,9 +309,9 @@ class _Header extends StatelessWidget {
               splashRadius: 18,
               constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
             ),
-          ),          Image.asset('assets/img/myosa_logo.png',
-              width: 20, filterQuality: FilterQuality.medium),
-          const SizedBox(width: 8),
+          ),
+          MyosaAvatar(size: 26, active: busy || controlling),
+          const SizedBox(width: 9),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -326,28 +326,15 @@ class _Header extends StatelessWidget {
                 ),
                 Row(
                   children: [
-                    Container(
-                      width: 5,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        color: online ? Ag.sage : Ag.danger,
-                        borderRadius: BorderRadius.circular(1),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
                     Flexible(
-                      child: Text(
-                        controlling
+                      child: StatusPill(
+                        label: controlling
                             ? 'mengontrol layar HP'
-                            : (busy ? 'Myosa is thinking…' : (online ? 'online' : status)),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontFamily: Ag.mono,
-                            fontSize: 9.5,
-                            color: controlling
-                                ? Ag.violet
-                                : (busy ? Ag.violet : Ag.dimmer)),
+                            : (busy ? 'berpikir…' : (online ? 'online' : status)),
+                        color: controlling || busy
+                            ? Ag.violet
+                            : (online ? Ag.sage : Ag.danger),
+                        compact: true,
                       ),
                     ),
                   ],
@@ -374,52 +361,81 @@ class _EmptyChat extends StatelessWidget {
   const _EmptyChat({required this.onPick});
   final void Function(String) onPick;
 
-  static const _saran = [
-    'Lihat isi folder /root lalu ringkas 5 file terbaru',
-    'Cek kesehatan server: disk, memori, layanan',
-    'Cari file yang mengandung kata "myosa" di /root',
-    'Baca catatan terakhir dan rangkum',
+  static const _saran = <({IconData icon, String title, String ask})>[
+    (
+      icon: Icons.folder_open_rounded,
+      title: 'Ringkas folder /root',
+      ask: 'Lihat isi folder /root lalu ringkas 5 file terbaru',
+    ),
+    (
+      icon: Icons.monitor_heart_outlined,
+      title: 'Cek kesehatan server',
+      ask: 'Cek kesehatan server: disk, memori, layanan',
+    ),
+    (
+      icon: Icons.search_rounded,
+      title: 'Cari isi berkas',
+      ask: 'Cari file yang mengandung kata "myosa" di /root',
+    ),
+    (
+      icon: Icons.sticky_note_2_outlined,
+      title: 'Rangkum catatan',
+      ask: 'Baca catatan terakhir dan rangkum',
+    ),
   ];
 
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 40, 20, 0),
+      padding: const EdgeInsets.fromLTRB(20, 34, 20, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Center(
-            child: Column(
-              children: [
-                Image.asset('assets/img/myosa_logo.png',
-                    width: 96, filterQuality: FilterQuality.high),
-                const SizedBox(height: 14),
-                const Text('Myosa Agent',
+          const FadeSlideIn(
+            child: Center(
+              child: Column(
+                children: [
+                  MyosaAvatar(size: 74),
+                  SizedBox(height: 16),
+                  Text(
+                    'Halo, saya Myosa',
                     style: TextStyle(
-                        fontSize: 17, fontWeight: FontWeight.w600, color: Ag.text)),
-                const SizedBox(height: 4),
-                const Text('Agent AI di servermu. Tanya apa saja.',
-                    style: TextStyle(fontSize: 12.5, color: Ag.dimmer)),
-              ],
+                        fontSize: 18.5,
+                        fontWeight: FontWeight.w700,
+                        color: Ag.text,
+                        letterSpacing: -.3),
+                  ),
+                  SizedBox(height: 6),
+                  Text(
+                    'Agen AI yang bekerja langsung di servermu.\nTanya apa saja, atau mulai dari saran di bawah.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: 12.5, color: Ag.dimmer, height: 1.55),
+                  ),
+                  SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      StatusPill(label: 'server siap', color: Ag.sage, compact: true),
+                      SizedBox(width: 6),
+                      StatusPill(label: 'L1 normal', color: Ag.violet, compact: true),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 30),
-          const SectionLabel('mulai cepat'),
-          ..._saran.map((s) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Panel(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                  onTap: () => onPick(s),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.chevron_right, size: 15, color: Ag.dimmer),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(s,
-                            style: const TextStyle(
-                                color: Ag.text, fontSize: 12.5, height: 1.4)),
-                      ),
-                    ],
+          const SectionLabel('mulai cepat', icon: Icons.auto_awesome_outlined),
+          ..._saran.asMap().entries.map((e) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: FadeSlideIn(
+                  delay: Duration(milliseconds: 40 * (e.key + 1)),
+                  child: SuggestionCard(
+                    icon: e.value.icon,
+                    title: e.value.title,
+                    subtitle: e.value.ask,
+                    onTap: () => onPick(e.value.ask),
                   ),
                 ),
               )),

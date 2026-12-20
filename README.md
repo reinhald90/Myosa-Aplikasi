@@ -3,6 +3,21 @@
 Aplikasi Android Myosa Agent (Flutter) dengan backend FastAPI yang sudah ada di
 server ini. Dokumen ini menjelaskan instalasi, arsitektur, dan batas nyata.
 
+**Versi aplikasi saat ini: 1.4.0 (build 8)** — codename *Polish & Clarity*.
+APK rilis: `myosa-agent-1.4.0.apk` (sha256 `f7f2473fd313129d5666d2dd085699ef8b19a4e753a3fe7445b899b74feb0625`).
+
+### Perubahan 1.4.0 (UI/UX)
+
+- Token desain terpusat di `lib/design_tokens.dart` (jarak, radius, durasi, bayangan tipis).
+- Komponen baru di `theme.dart`: `StatusPill`, `MyosaAvatar`, `SuggestionCard`,
+  `Pressable` (umpan balik tekan halus), `FadeSlideIn`, `SoftDivider`.
+- Header chat: avatar resmi + pil status warna (online / berpikir / kendali HP).
+- Layar kosong: hero "Halo, saya Myosa", pil status server, kartu saran berikon.
+- Composer: kolom bulat yang menyala saat diketik, tombol lampiran bulat.
+- Drawer: item menu menyorot layar aktif, pil versi aplikasi di footer.
+- About: menampilkan versi aplikasi + versi backend berdampingan.
+- Versi aplikasi bersumber tunggal di `lib/app_version.dart`.
+
 ## Arsitektur
 
 ```

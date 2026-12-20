@@ -287,6 +287,7 @@ class _RootShellState extends State<RootShell> {
         onOpenSession: _openSession,
         activeSessionId: _sid,
         currentTitle: _sessionTitle,
+        activeTarget: _view,
       ),
       body: SafeArea(
         bottom: false,
