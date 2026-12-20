@@ -20,6 +20,10 @@ class Ag {
 
   // aksen (dipakai hemat: state aktif + aksi penting)
   static const violet = Color(0xFF7C6CF0);
+
+  // Balon chat: user memakai aksen lembut, agent memakai panel netral.
+  static const bubbleUser = Color(0xFF2F2A4A);
+  static const bubbleAgent = Color(0xFF202126);
   static const cyan = Color(0xFF6BA8C4);
   static const accent = violet;
   static const accentSoft = Color(0xFF4B4170);
@@ -59,11 +63,22 @@ class Ag {
       textTheme: base.textTheme.apply(
         bodyColor: text,
         displayColor: text,
-        fontFamily: 'Roboto',
+        fontFamily: 'Inter',
+        fontFamilyFallback: const ['Roboto', 'sans-serif'],
       ).copyWith(
-        bodyMedium: const TextStyle(fontSize: 13.5, height: 1.55, color: text),
-        bodySmall: const TextStyle(fontSize: 11.5, height: 1.45, color: dim),
-        titleSmall: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: text),
+        bodyLarge: const TextStyle(
+            fontSize: 14.5, height: 1.6, color: text, letterSpacing: -0.1),
+        bodyMedium: const TextStyle(
+            fontSize: 14, height: 1.58, color: text, letterSpacing: -0.1),
+        bodySmall: const TextStyle(fontSize: 12, height: 1.45, color: dim),
+        titleMedium: const TextStyle(
+            fontSize: 14.5, fontWeight: FontWeight.w600, color: text,
+            letterSpacing: -0.2),
+        titleSmall: const TextStyle(
+            fontSize: 12.5, fontWeight: FontWeight.w600, color: text),
+        labelSmall: const TextStyle(
+            fontSize: 10.5, fontWeight: FontWeight.w500, color: dimmer,
+            letterSpacing: .2),
       ),
       splashFactory: NoSplash.splashFactory,
       appBarTheme: const AppBarTheme(
@@ -108,7 +123,7 @@ class Ag {
   }
 
   static OutlineInputBorder _border(Color c) => OutlineInputBorder(
-        borderRadius: const BorderRadius.all(Radius.circular(6)),
+        borderRadius: const BorderRadius.all(Radius.circular(12)),
         borderSide: BorderSide(color: c, width: 1),
       );
 }

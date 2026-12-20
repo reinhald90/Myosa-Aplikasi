@@ -443,114 +443,163 @@ class _MessageRow extends StatelessWidget {
         final failed = atts.any((a) =>
             a.status == UploadStatus.failed || a.status == UploadStatus.cancelled);
         final uploadingNow = atts.any((a) => a.busy);
-        return Align(
-          alignment: Alignment.centerRight,
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 14, left: 44),
-            padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
-            decoration: BoxDecoration(
-              color: Ag.panelHi,
-              borderRadius: BorderRadius.circular(6),
-              border: const Border(left: BorderSide(color: Ag.violet, width: 2)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (atts.isNotEmpty) AttachmentStrip(items: atts),
-                if (bubble.text.isNotEmpty)
-                  Text(bubble.text,
-                      style: const TextStyle(fontSize: 13.5, height: 1.5, color: Ag.text)),
-                if (uploadingNow)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 1.6,
-                            color: Ag.violet,
-                            value: atts.isEmpty
-                                ? null
-                                : atts.map((a) => a.progress).reduce((x, y) => x < y ? x : y),
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        const Text('Mengunggah…',
-                            style: TextStyle(fontSize: 10.5, color: Ag.dimmer)),
-                        const Spacer(),
-                        InkWell(
-                          onTap: controller.cancelUpload,
-                          child: const Text('Batal',
-                              style: TextStyle(fontSize: 10.5, color: Ag.danger)),
-                        ),
-                      ],
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              Flexible(
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  padding: const EdgeInsets.fromLTRB(13, 10, 13, 10),
+                  decoration: const BoxDecoration(
+                    color: Ag.bubbleUser,
+                    borderRadius: BorderRadius.only(
+                      topLeft: Radius.circular(18),
+                      topRight: Radius.circular(18),
+                      bottomLeft: Radius.circular(18),
+                      bottomRight: Radius.circular(5),
                     ),
                   ),
-                if (failed)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.error_outline, size: 13, color: Ag.danger),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            atts.firstWhere((a) => a.error.isNotEmpty,
-                                orElse: () => atts.first).error,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 10.5, color: Ag.danger),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (atts.isNotEmpty) AttachmentStrip(items: atts),
+                      if (bubble.text.isNotEmpty)
+                        Text(bubble.text,
+                            style: const TextStyle(
+                                fontSize: 14.5,
+                                height: 1.5,
+                                color: Ag.text,
+                                letterSpacing: -0.1)),
+                      if (uploadingNow)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.6,
+                                  color: Ag.violet,
+                                  value: atts.isEmpty
+                                      ? null
+                                      : atts
+                                          .map((a) => a.progress)
+                                          .reduce((x, y) => x < y ? x : y),
+                                ),
+                              ),
+                              const SizedBox(width: 7),
+                              const Text('Mengunggah…',
+                                  style: TextStyle(fontSize: 10.5, color: Ag.dimmer)),
+                              const Spacer(),
+                              InkWell(
+                                onTap: controller.cancelUpload,
+                                child: const Text('Batal',
+                                    style: TextStyle(fontSize: 10.5, color: Ag.danger)),
+                              ),
+                            ],
                           ),
                         ),
-                        InkWell(
-                          onTap: () => controller.retry(bubble),
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 4),
-                            child: Text('Coba lagi',
-                                style: TextStyle(fontSize: 10.5, color: Ag.violet)),
+                      if (failed)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.error_outline, size: 13, color: Ag.danger),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  atts.firstWhere((a) => a.error.isNotEmpty,
+                                          orElse: () => atts.first)
+                                      .error,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style:
+                                      const TextStyle(fontSize: 10.5, color: Ag.danger),
+                                ),
+                              ),
+                              InkWell(
+                                onTap: () => controller.retry(bubble),
+                                child: const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 4),
+                                  child: Text('Coba lagi',
+                                      style:
+                                          TextStyle(fontSize: 10.5, color: Ag.violet)),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
+                    ],
                   ),
-              ],
-            ),
+                ),
+              ),
+            ],
           ),
         );
 
       case BubbleKind.agent:
+        final empty = bubble.text.isEmpty && bubble.attachments.isEmpty;
         return Padding(
-          padding: const EdgeInsets.only(bottom: 16, right: 6),
+          padding: const EdgeInsets.only(bottom: 16),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 22,
-                height: 22,
-                margin: const EdgeInsets.only(top: 2, right: 9),
+                width: 26,
+                height: 26,
+                margin: const EdgeInsets.only(top: 2, right: 8),
                 alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Ag.panel,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Ag.line),
+                ),
                 child: Image.asset('assets/img/myosa_logo.png',
-                    width: 18, filterQuality: FilterQuality.medium),
+                    width: 16, filterQuality: FilterQuality.medium),
               ),
-              Expanded(
-                child: bubble.text.isEmpty && bubble.attachments.isEmpty
-                    ? const _ThinkingDots()
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (bubble.attachments.isNotEmpty)
-                            AttachmentStrip(items: bubble.attachments),
-                          if (bubble.text.isNotEmpty) MarkdownView(bubble.text),
-                          if (!bubble.pending && bubble.text.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 6),
-                              child: _MsgActions(text: bubble.text),
-                            ),
-                        ],
-                      ),
+              Flexible(
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  padding: empty
+                      ? const EdgeInsets.fromLTRB(12, 10, 12, 10)
+                      : const EdgeInsets.fromLTRB(13, 10, 13, 8),
+                  decoration: const BoxDecoration(
+                    color: Ag.bubbleAgent,
+                    borderRadius: BorderRadius.only(
+                      topLeft: Radius.circular(5),
+                      topRight: Radius.circular(18),
+                      bottomLeft: Radius.circular(18),
+                      bottomRight: Radius.circular(18),
+                    ),
+                  ),
+                  child: empty
+                      ? const _ThinkingDots()
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (bubble.attachments.isNotEmpty)
+                              AttachmentStrip(items: bubble.attachments),
+                            if (bubble.text.isNotEmpty) MarkdownView(bubble.text),
+                            if (bubble.pending && bubble.text.isNotEmpty)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 2),
+                                child: _BlinkingCursor(),
+                              ),
+                            if (!bubble.pending && bubble.text.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: _MsgActions(text: bubble.text),
+                              ),
+                          ],
+                        ),
+                ),
               ),
+              const SizedBox(width: 26),
             ],
           ),
         );
@@ -976,7 +1025,7 @@ class _ComposerState extends State<_Composer> {
                   constraints: const BoxConstraints(maxHeight: 170),
                   decoration: BoxDecoration(
                     color: Ag.field,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: Ag.line),
                   ),
                   child: TextField(
@@ -1122,6 +1171,42 @@ class _MsgActionsState extends State<_MsgActions> {
         const SizedBox(width: 4),
         _btn(Icons.ios_share_rounded, 'Bagikan', _share),
       ],
+    );
+  }
+}
+
+/// Kursor kecil yang berkedip selama agent masih menulis jawaban.
+class _BlinkingCursor extends StatefulWidget {
+  const _BlinkingCursor();
+
+  @override
+  State<_BlinkingCursor> createState() => _BlinkingCursorState();
+}
+
+class _BlinkingCursorState extends State<_BlinkingCursor>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 620))
+    ..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _c,
+      child: Container(
+        width: 7,
+        height: 15,
+        decoration: BoxDecoration(
+          color: Ag.violet,
+          borderRadius: BorderRadius.circular(2),
+        ),
+      ),
     );
   }
 }
