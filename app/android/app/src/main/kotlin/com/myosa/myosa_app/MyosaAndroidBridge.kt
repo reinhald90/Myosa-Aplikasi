@@ -277,7 +277,7 @@ object MyosaAndroidBridge {
             nm.createNotificationChannel(NotificationChannel(ch, "Myosa", NotificationManager.IMPORTANCE_DEFAULT))
         }
         val n = NotificationCompat.Builder(ctx, ch)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_myosa)
             .setContentTitle(title.take(80))
             .setContentText(text.take(300))
             .setAutoCancel(true)

@@ -38,7 +38,62 @@ class _DeviceScreenState extends State<DeviceScreen> {
     ('sensors', 'Sensor'),
     ('toast', 'Toast'),
     ('vibrate', 'Getar'),
+    ('camera', 'Kamera'),
+    ('location', 'Lokasi'),
+    ('contacts', 'Kontak'),
+    ('sms', 'SMS'),
   ];
+
+  /// Operasi native yang butuh izin runtime Android, beserta penjelasan
+  /// singkat. Hanya izin fitur yang dipakai yang diminta, satu per satu.
+  static const _needsPermission = <String, (String, String)>{
+    'camera': ('android.permission.CAMERA',
+        'Kamera dipakai untuk mengambil foto lewat aplikasi ini.'),
+    'location': ('android.permission.ACCESS_FINE_LOCATION',
+        'Lokasi dipakai untuk membaca posisi perangkat saat kamu memintanya.'),
+    'contacts': ('android.permission.READ_CONTACTS',
+        'Kontak dibaca hanya saat kamu meminta daftar kontak.'),
+    'sms': ('android.permission.READ_SMS',
+        'SMS dibaca hanya saat kamu meminta daftar pesan masuk.'),
+  };
+
+  /// Pastikan izin ada sebelum operasi. true = boleh lanjut.
+  Future<bool> _ensurePermission(String op) async {
+    final need = _needsPermission[op];
+    if (need == null) return true;
+    final (perm, reason) = need;
+    final bridge = MyosaAndroidBridge.instance;
+
+    if (await bridge.requestPermission(perm)) return true;
+    if (!mounted) return false;
+
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Ag.panel,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        title: Text('Izin diperlukan: ${perm.split('.').last}',
+            style: const TextStyle(fontSize: 14)),
+        content: Text(
+          '$reason\n\nMyosa hanya meminta izin ini saat fitur dipakai. '
+          'Tanpa izin, fitur ini tidak bisa berjalan.',
+          style: const TextStyle(fontSize: 12.5, color: Ag.dim, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Nanti', style: TextStyle(color: Ag.dim)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Buka pengaturan'),
+          ),
+        ],
+      ),
+    );
+    if (open == true) await widget.service.openAppSettings();
+    return false;
+  }
 
   @override
   void initState() {
@@ -79,6 +134,8 @@ class _DeviceScreenState extends State<DeviceScreen> {
   }
 
   Future<void> _run(String op) async {
+    if (!await _ensurePermission(op)) return;
+    if (!mounted) return;
     setState(() => _busy = op);
     final r = await widget.service.runNative(op);
     if (!mounted) return;

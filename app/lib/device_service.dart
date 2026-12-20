@@ -16,6 +16,20 @@ import 'termux_api.dart';
 class DeviceService extends ChangeNotifier {
   static const _channel = MethodChannel('myosa/device');
 
+  DeviceService() {
+    // Android mengirim ini setiap kali activity kembali ke depan (mis. setelah
+    // user menutup Settings), jadi status izin selalu diperiksa ulang.
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'permissionsChanged') {
+        final a = call.arguments is Map ? call.arguments as Map : const {};
+        a11yEnabled = a['accessibility'] == true;
+        notifEnabled = a['notifications'] == true;
+        notifyListeners();
+      }
+      return null;
+    });
+  }
+
   bool connected = false;
   bool a11yEnabled = false;
   bool a11yRunning = false;
@@ -64,6 +78,16 @@ class DeviceService extends ChangeNotifier {
       await _channel.invokeMethod('openNotificationSettings');
     } catch (e) {
       _addLog('gagal buka pengaturan notifikasi: $e');
+    }
+  }
+
+  /// Halaman detail aplikasi (dipakai saat izin ditolak permanen). Setelah
+  /// kembali, `permissionsChanged` otomatis memperbarui status.
+  Future<void> openAppSettings() async {
+    try {
+      await _channel.invokeMethod('openAppSettings');
+    } catch (e) {
+      _addLog('gagal buka pengaturan aplikasi: $e');
     }
   }
 
@@ -185,9 +209,24 @@ class DeviceService extends ChangeNotifier {
       String action, Map<String, dynamic> args) async {
     final op = action.substring(_nativePrefix.length);
     final clean = Map<String, dynamic>.from(args)..remove('args');
+    // Izin runtime diminta tepat saat operasi dari server membutuhkannya.
+    final perm = _permissionFor(op);
+    if (perm != null &&
+        !await MyosaAndroidBridge.instance.requestPermission(perm)) {
+      return {'ok': false, 'error': 'izin ${perm.split('.').last} belum diberikan di HP'};
+    }
     final r = await MyosaAndroidBridge.instance.runAction(op, clean);
     return r;
   }
+
+  /// Izin runtime yang dibutuhkan operasi native (null = tidak perlu).
+  static String? _permissionFor(String op) => switch (op) {
+        'camera' => 'android.permission.CAMERA',
+        'location' => 'android.permission.ACCESS_FINE_LOCATION',
+        'contacts' => 'android.permission.READ_CONTACTS',
+        'sms' => 'android.permission.READ_SMS',
+        _ => null,
+      };
 
   /// Aksi `phone` dari agent yang dijalankan lewat Termux:API, bukan aksesibilitas.
   static const _termuxPrefix = 'termux:';

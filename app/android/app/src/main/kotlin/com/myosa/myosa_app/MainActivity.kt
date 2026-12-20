@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.Sensor
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.text.TextUtils
@@ -33,10 +34,25 @@ class MainActivity : FlutterActivity() {
     private var pendingPerm: MethodChannel.Result? = null
     private var pendingPermCode = 4201
 
+    override fun onResume() {
+        super.onResume()
+        // Setelah user kembali dari Settings / dialog izin, kirim status terbaru
+        // supaya UI memeriksa ulang izin (bukan menebak).
+        methodChannel?.invokeMethod("permissionsChanged", mapOf(
+            "accessibility" to isAccessibilityEnabled(),
+            "notifications" to isNotificationAccessEnabled(),
+        ))
+    }
+
+    private var methodChannel: MethodChannel? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
-            .setMethodCallHandler { call, result -> handle(call, result) }
+        methodChannel =
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+                .also { ch ->
+                    ch.setMethodCallHandler { call, result -> handle(call, result) }
+                }
         // Aliran langsung: status jaringan & sensor (EventChannel).
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, MyosaEventStreams.NETWORK_CHANNEL)
             .setStreamHandler(MyosaEventStreams.NetworkHandler(this))
@@ -79,6 +95,20 @@ class MainActivity : FlutterActivity() {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 result.success(true)
+            }
+
+            "openAppSettings" -> {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                result.success(true)
+            }
+
+            "permissionStatus" -> {
+                val list = (call.argument<List<String>>("permissions") ?: emptyList())
+                result.success(list.associateWith { p ->
+                    ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+                })
             }
 
             "openApp" -> {

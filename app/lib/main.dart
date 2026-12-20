@@ -39,7 +39,7 @@ class MyosaApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Myosa Agent',
+      title: 'Myosa',
       debugShowCheckedModeBanner: false,
       theme: Ag.theme(),
       home: const RootShell(),
