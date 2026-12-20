@@ -35,6 +35,9 @@ class DeviceService extends ChangeNotifier {
   bool a11yRunning = false;
   bool notifEnabled = false;
   bool notifRunning = false;
+
+  /// True selama overlay Myosa tampil di layar HP (agent sedang mengendalikan).
+  bool controlling = false;
   bool allowSensitive = false;
   String model = '';
   int androidSdk = 0;
@@ -56,6 +59,7 @@ class DeviceService extends ChangeNotifier {
       a11yRunning = r['running'] == true;
       notifEnabled = r['notifEnabled'] == true;
       notifRunning = r['notifRunning'] == true;
+      controlling = r['controlling'] == true;
       model = (r['model'] ?? '').toString();
       androidSdk = (r['android'] as num?)?.toInt() ?? 0;
       await TermuxApi.instance.refresh();

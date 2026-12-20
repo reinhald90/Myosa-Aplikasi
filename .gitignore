@@ -24,6 +24,11 @@ app/android/app/*.iml
 # --- rahasia & data lokal ---
 .env
 *.key
+*.jks
+*.keystore
+keys/
+key.properties
+app/android/key.properties
 token.txt
 config.json
 .credentials

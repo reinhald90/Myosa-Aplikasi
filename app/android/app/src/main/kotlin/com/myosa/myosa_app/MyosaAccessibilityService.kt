@@ -24,16 +24,29 @@ class MyosaAccessibilityService : AccessibilityService() {
         @Volatile
         var instance: MyosaAccessibilityService? = null
         const val MAX_NODES = 400
+
+        /** Penanda di layar saat agent mengendalikan HP (null bila belum dibuat). */
+        @Volatile
+        var overlay: MyosaControlOverlay? = null
+
+        fun overlayActive(): Boolean = overlay?.active == true
     }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        if (overlay == null) overlay = MyosaControlOverlay(this)
     }
 
     override fun onDestroy() {
+        overlay?.hide()
         if (instance === this) instance = null
         super.onDestroy()
+    }
+
+    /** Beri tahu user (lewat overlay) bahwa Myosa sedang menjalankan aksi ini. */
+    private fun mark(action: String) {
+        overlay?.notifyAction(action)
     }
 
     override fun onInterrupt() {}
@@ -128,6 +141,7 @@ class MyosaAccessibilityService : AccessibilityService() {
 
     /** Fokuskan kotak input pertama yang bisa diedit, lalu isi teksnya. */
     fun setTextOnFocused(text: String): Boolean {
+        mark("isi teks")
         val root = rootInActiveWindow ?: return false
         val target = focusedEditable(root) ?: firstEditable(root)
         if (target == null) return false
@@ -160,16 +174,19 @@ class MyosaAccessibilityService : AccessibilityService() {
 
     /** Klik pada koordinat layar. */
     fun tap(x: Int, y: Int, durationMs: Long = 60): Boolean {
+        mark("tap $x,$y")
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
         return dispatch(path, 0, durationMs)
     }
 
     fun longPress(x: Int, y: Int): Boolean {
+        mark("tekan $x,$y")
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
         return dispatch(path, 0, 700)
     }
 
     fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long = 300): Boolean {
+        mark("geser")
         val path = Path().apply {
             moveTo(x1.toFloat(), y1.toFloat())
             lineTo(x2.toFloat(), y2.toFloat())
@@ -210,6 +227,7 @@ class MyosaAccessibilityService : AccessibilityService() {
             "quick_settings" -> GLOBAL_ACTION_QUICK_SETTINGS
             else -> return false
         }
+        mark("tombol $key")
         return performGlobalAction(code)
     }
 }

@@ -6,6 +6,7 @@ import 'agent_screen.dart';
 import 'about_screen.dart';
 import 'api.dart';
 import 'chat_controller.dart';
+import 'chat_history_screen.dart';
 import 'chat_screen.dart';
 import 'device_screen.dart';
 import 'device_service.dart';
@@ -237,8 +238,8 @@ class _RootShellState extends State<RootShell> {
         break;
       case NavTarget.chatHistory:
       case NavTarget.search:
-        // riwayat ada di dalam drawer; buka lagi agar mudah dicari
-        _scaffold.currentState?.openDrawer();
+        // Riwayat percakapan dibuka sebagai layar penuh (bisa dicari).
+        setState(() => _view = NavTarget.chatHistory);
         break;
       case NavTarget.tools:
         setState(() => _view = NavTarget.agent);
@@ -260,6 +261,7 @@ class _RootShellState extends State<RootShell> {
   /// Judul header untuk layar non-chat.
   String _titleOf(NavTarget t) => switch (t) {
         NavTarget.agent => 'Agent',
+        NavTarget.chatHistory => 'Chat History',
         NavTarget.files => 'Files',
         NavTarget.terminal => 'Terminal',
         NavTarget.phone => 'Phone Control',
@@ -305,6 +307,10 @@ class _RootShellState extends State<RootShell> {
   Widget _paneView() {
     final body = switch (_view) {
       NavTarget.agent => AgentScreen(sessionId: () => _sid),
+      NavTarget.chatHistory => ChatHistoryScreen(
+          onOpen: _openSession,
+          activeSessionId: _sid,
+        ),
       NavTarget.files => FilesScreen(getSessionId: () => _sid),
       NavTarget.terminal => TerminalScreen(
           getSessionId: () => _sid,

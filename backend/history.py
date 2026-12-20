@@ -108,10 +108,9 @@ def all_records() -> list[dict]:
 def summary(rec: dict) -> dict:
     msgs = rec.get("messages") or []
     last = ""
-    has_image = False
+    # has_image diperiksa di SEMUA pesan, bukan hanya sampai preview ditemukan.
+    has_image = any(m.get("attachments") for m in msgs)
     for m in reversed(msgs):
-        if m.get("attachments"):
-            has_image = True
         c = (m.get("content") or "").strip()
         if c:
             last = c.replace("\n", " ")[:120]

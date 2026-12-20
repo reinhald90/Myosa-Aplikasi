@@ -5,6 +5,16 @@ plugins {
     id "dev.flutter.flutter-gradle-plugin"
 }
 
+// Kunci rilis dibaca dari android/key.properties (tidak pernah masuk git).
+// Kalau berkasnya tidak ada (mis. mesin lain), build tetap jalan dengan debug key.
+def keystorePropertiesFile = rootProject.file("key.properties")
+def keystoreProperties = new Properties()
+def hasReleaseKey = false
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+    hasReleaseKey = new File(keystoreProperties["storeFile"] ?: "").exists()
+}
+
 android {
     namespace = "com.myosa.myosa_app"
     compileSdk = flutter.compileSdkVersion
@@ -30,11 +40,27 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        release {
+            if (hasReleaseKey) {
+                storeFile = file(keystoreProperties["storeFile"])
+                storePassword = keystoreProperties["storePassword"]
+                keyAlias = keystoreProperties["keyAlias"]
+                keyPassword = keystoreProperties["keyPassword"]
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.debug
+            // Pakai kunci rilis Myosa bila key.properties tersedia; kalau tidak,
+            // jatuh ke debug key supaya build tetap jalan (dengan peringatan).
+            if (hasReleaseKey) {
+                signingConfig = signingConfigs.release
+            } else {
+                signingConfig = signingConfigs.debug
+                println("PERINGATAN: android/key.properties tidak ada — APK ditandatangani debug key.")
+            }
         }
     }
 }

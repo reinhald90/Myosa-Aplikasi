@@ -184,6 +184,8 @@ class _ChatScreenState extends State<ChatScreen> {
             online: c.state == ConnState.online,
             busy: c.busy,
             status: c.statusText,
+            controlling: c.bubbles.any((b) =>
+                b.kind == BubbleKind.tool && b.pending && b.tool == 'phone'),
             onMenu: widget.onOpenDrawer,
             onNew: () => widget.onSessionChanged?.call(),
           ),
@@ -273,6 +275,7 @@ class _Header extends StatelessWidget {
     required this.status,
     required this.onMenu,
     required this.onNew,
+    this.controlling = false,
   });
 
   final String title;
@@ -281,6 +284,7 @@ class _Header extends StatelessWidget {
   final String status;
   final VoidCallback onMenu;
   final VoidCallback onNew;
+  final bool controlling;
 
   @override
   Widget build(BuildContext context) {
@@ -331,13 +335,17 @@ class _Header extends StatelessWidget {
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
-                        busy ? 'Myosa is thinking…' : (online ? 'online' : status),
+                        controlling
+                            ? 'mengontrol layar HP'
+                            : (busy ? 'Myosa is thinking…' : (online ? 'online' : status)),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             fontFamily: Ag.mono,
                             fontSize: 9.5,
-                            color: busy ? Ag.violet : Ag.dimmer),
+                            color: controlling
+                                ? Ag.violet
+                                : (busy ? Ag.violet : Ag.dimmer)),
                       ),
                     ),
                   ],

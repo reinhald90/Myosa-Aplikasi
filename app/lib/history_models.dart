@@ -9,6 +9,7 @@ class ChatSummary {
     required this.messages,
     required this.updated,
     required this.mode,
+    this.hasImage = false,
   });
 
   final String id;
@@ -18,6 +19,9 @@ class ChatSummary {
   final DateTime updated;
   final String mode;
 
+  /// True bila percakapan ini punya lampiran gambar.
+  final bool hasImage;
+
   static ChatSummary fromJson(Map<String, dynamic> j) => ChatSummary(
         id: (j['id'] ?? '').toString(),
         title: (j['title'] ?? 'Percakapan').toString(),
@@ -26,6 +30,7 @@ class ChatSummary {
         updated: DateTime.fromMillisecondsSinceEpoch(
             ((j['updated'] as num?)?.toDouble() ?? 0) * 1000 ~/ 1),
         mode: (j['mode'] ?? 'dev').toString(),
+        hasImage: j['has_image'] == true,
       );
 
   String get when {

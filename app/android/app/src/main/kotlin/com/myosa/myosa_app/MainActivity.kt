@@ -105,6 +105,7 @@ class MainActivity : FlutterActivity() {
                 "running" to (MyosaAccessibilityService.instance != null),
                 "notifEnabled" to isNotificationAccessEnabled(),
                 "notifRunning" to (MyosaNotificationService.instance != null),
+                "controlling" to MyosaAccessibilityService.overlayActive(),
                 "model" to "${Build.MANUFACTURER} ${Build.MODEL}",
                 "android" to Build.VERSION.SDK_INT,
                 "package" to packageName
