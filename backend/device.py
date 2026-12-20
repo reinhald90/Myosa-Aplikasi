@@ -40,6 +40,21 @@ A11Y_ACTIONS = {
     "key", "notifications", "open_app",
 }
 
+# Aksi native Android (jalur utama, tanpa Termux). Dijalankan MyosaAndroidBridge
+# di aplikasi lewat Android SDK; backend hanya boleh meminta nama operasi ini.
+NATIVE_READ = {
+    "info", "battery", "storage", "network", "permissions", "sensors", "sensor",
+    "camera_info", "app_files", "saf_list", "saf_read", "shell_cwd", "shell_history",
+}
+NATIVE_ACT = {
+    "camera", "location", "contacts", "sms", "toast", "vibrate", "notification",
+    "clipboard_get", "clipboard_set", "tts", "open_url", "dial", "share",
+    "saf_pick", "saf_write", "file_pick",
+    # terminal internal Myosa (bukan shell bebas sistem)
+    "shell", "shell_cancel", "shell_cd",
+}
+NATIVE_OPS = NATIVE_READ | NATIVE_ACT
+
 
 class DeviceBridge:
     """Menyimpan satu koneksi WS perangkat dan mengelola permintaan/tanggapan."""
@@ -56,7 +71,8 @@ class DeviceBridge:
     def describe(self) -> dict[str, Any]:
         st = self.status()
         st["channel"] = self.channel
-        st["presets"] = sorted(TERMUX_PRESETS)
+        st["native_ops"] = sorted(NATIVE_OPS)
+        st["presets"] = sorted(TERMUX_PRESETS)  # opsional, hanya shell Linux
         st["a11y_actions"] = sorted(A11Y_ACTIONS)
         return st
 
@@ -113,9 +129,11 @@ class DeviceBridge:
     # ------------------------------------------------------------ perintah
 
     def supports(self, action: str) -> bool:
-        """True kalau aksi bisa dijalankan (aksesibilitas atau preset Termux)."""
+        """True kalau aksi bisa dijalankan (aksesibilitas, native, atau Termux opsional)."""
         if action in A11Y_ACTIONS:
             return True
+        if action.startswith("native:"):
+            return action[7:] in NATIVE_OPS
         return action.startswith("termux:") and action[7:] in TERMUX_PRESETS
 
     async def run(self, action: str, args: dict, timeout: float = DEVICE_TIMEOUT) -> str:
@@ -125,8 +143,9 @@ class DeviceBridge:
                     "lalu tekan 'Sambungkan HP'.")
         if not self.supports(action):
             return (f"ERROR: aksi '{action}' tidak dikenal. Pakai aksi aksesibilitas "
-                    f"({', '.join(sorted(A11Y_ACTIONS))}) atau preset Termux "
-                    f"dengan awalan 'termux:' ({', '.join(sorted(TERMUX_PRESETS))}).")
+                    f"({', '.join(sorted(A11Y_ACTIONS))}), awalan native: untuk "
+                    f"{', '.join(sorted(NATIVE_OPS))}, atau preset Termux opsional "
+                    f"{', '.join(sorted(TERMUX_PRESETS))}.")
         cmd_id = uuid.uuid4().hex[:12]
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._pending[cmd_id] = fut

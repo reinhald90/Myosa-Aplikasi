@@ -4,11 +4,14 @@
 
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
-    <!-- Termux:API bridge -->
-    <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>
-
-    <!-- Izin opsional: hanya dipakai preset yang benar-benar dipanggil -->
+    <!--
+      Izin runtime: hanya dipakai fitur yang benar-benar dipanggil user.
+      Semua diminta lewat dialog Android biasa, tidak diam-diam.
+    -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
@@ -17,6 +20,17 @@
 
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.location" android:required="false"/>
+    <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false"/>
+    <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false"/>
+    <uses-feature android:name="android.hardware.sensor.proximity" android:required="false"/>
+    <uses-feature android:name="android.hardware.sensor.light" android:required="false"/>
+
+    <!--
+      OPSIONAL, bukan syarat: hanya untuk integrasi shell Linux Termux
+      (backend sekunder). Kendali HP Myosa memakai Android SDK native
+      lewat MyosaAndroidBridge dan tetap berjalan tanpa Termux.
+    -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>
 
     <application
         android:label="Myosa Agent"
@@ -47,6 +61,17 @@
             android:name="flutterEmbedding"
             android:value="2" />
 
+        <!-- Kamera native: hasil foto disimpan di folder aplikasi lewat FileProvider -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <service
             android:name=".MyosaNotificationService"
             android:exported="true"
@@ -71,7 +96,7 @@
         </service>
     </application>
 
-    <!-- Agar aplikasi bisa memeriksa Termux terpasang (Android 11+) -->
+    <!-- Agar aplikasi bisa membuka aplikasi lain & memeriksa Termux opsional (Android 11+) -->
     <queries>
         <package android:name="com.termux" />
         <package android:name="com.termux.api" />

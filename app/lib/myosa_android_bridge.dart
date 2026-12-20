@@ -1,0 +1,166 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+
+/// Hasil satu operasi native.
+class NativeResult {
+  const NativeResult({
+    required this.ok,
+    this.output = '',
+    this.stderr = '',
+    this.exit = -1,
+    this.error,
+    this.data = const {},
+  });
+
+  final bool ok;
+  final String output;
+  final String stderr;
+  final int exit;
+  final String? error;
+
+  /// Data terstruktur lengkap dari Kotlin (info perangkat, sensor, dll).
+  final Map<String, dynamic> data;
+
+  static NativeResult failure(String msg) =>
+      NativeResult(ok: false, error: msg);
+
+  factory NativeResult.fromJson(String raw) {
+    try {
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      return NativeResult(
+        ok: m['ok'] == true,
+        output: (m['stdout'] ?? m['result'] ?? '').toString(),
+        stderr: (m['stderr'] ?? '').toString(),
+        exit: (m['exit'] as num?)?.toInt() ?? (m['ok'] == true ? 0 : -1),
+        error: m['error']?.toString(),
+        data: m,
+      );
+    } catch (e) {
+      return NativeResult.failure('jawaban platform tidak valid: $e');
+    }
+  }
+
+  String get summary {
+    if (!ok) return 'GAGAL: ${error ?? 'exit $exit'}';
+    final body = output.trim();
+    return body.isEmpty ? 'OK' : body;
+  }
+}
+
+/// Jembatan Dart -> MyosaAndroidBridge.kt (MethodChannel `myosa/native`).
+///
+/// Ini jalur utama kendali HP: tidak butuh Termux maupun root.
+class MyosaAndroidBridge {
+  MyosaAndroidBridge._();
+  static final MyosaAndroidBridge instance = MyosaAndroidBridge._();
+
+  static const _ch = MethodChannel('myosa/native');
+  static const _networkCh = EventChannel('myosa/native/network');
+  static const _sensorCh = EventChannel('myosa/native/sensors');
+
+  Stream<Map<String, dynamic>>? _network;
+  Stream<Map<String, dynamic>>? _sensors;
+
+  /// Status jaringan langsung (EventChannel, dari ConnectivityManager).
+  Stream<Map<String, dynamic>> get networkStream => _network ??= _networkCh
+      .receiveBroadcastStream()
+      .map((e) => jsonDecode(e.toString()) as Map<String, dynamic>);
+
+  /// Nilai sensor langsung (EventChannel, dari SensorManager).
+  Stream<Map<String, dynamic>> get sensorStream => _sensors ??= _sensorCh
+      .receiveBroadcastStream()
+      .map((e) => jsonDecode(e.toString()) as Map<String, dynamic>);
+
+  Future<NativeResult> _call(String op, [Map<String, dynamic> args = const {}]) async {
+    try {
+      final raw = await _ch.invokeMethod<String>('native', {'op': op, 'args': args});
+      if (raw == null) return NativeResult.failure('tidak ada jawaban platform');
+      return NativeResult.fromJson(raw);
+    } on MissingPluginException {
+      return NativeResult.failure('jembatan native tidak tersedia (bukan Android)');
+    } catch (e) {
+      return NativeResult.failure('$e');
+    }
+  }
+
+  // ------------------------------------------------------------ info
+
+  Future<NativeResult> info() => _call('info');
+  Future<NativeResult> battery() => _call('battery');
+  Future<NativeResult> storage() => _call('storage');
+  Future<NativeResult> network() => _call('network');
+  Future<NativeResult> permissions() => _call('permissions');
+  Future<NativeResult> sensors() => _call('sensors');
+  Future<NativeResult> readSensor(String type, {int timeoutMs = 2000}) =>
+      _call('sensor', {'type': type, 'timeout_ms': timeoutMs});
+  Future<NativeResult> cameraInfo() => _call('camera_info');
+
+  // ------------------------------------------------------------ aksi
+
+  Future<NativeResult> camera() => _call('camera');
+  Future<NativeResult> location() => _call('location');
+  Future<NativeResult> contacts({int limit = 20}) => _call('contacts', {'limit': limit});
+  Future<NativeResult> sms({int limit = 10}) => _call('sms', {'limit': limit});
+  Future<NativeResult> toast(String text) => _call('toast', {'text': text});
+  Future<NativeResult> vibrate({int ms = 400}) => _call('vibrate', {'ms': ms});
+  Future<NativeResult> notification(String title, String text) =>
+      _call('notification', {'title': title, 'text': text});
+  Future<NativeResult> clipboardGet() => _call('clipboard_get');
+  Future<NativeResult> clipboardSet(String text) => _call('clipboard_set', {'text': text});
+  Future<NativeResult> tts(String text) => _call('tts', {'text': text});
+  Future<NativeResult> openUrl(String url) => _call('open_url', {'url': url});
+  Future<NativeResult> dial(String number) => _call('dial', {'number': number});
+  Future<NativeResult> share(String text) => _call('share', {'text': text});
+
+  // ------------------------------------------------------------ file (SAF)
+
+  Future<NativeResult> safPick() => _call('saf_pick');
+  Future<NativeResult> filePick({String mime = ''}) => _call('file_pick', {'mime': mime});
+  Future<NativeResult> safList() => _call('saf_list');
+  Future<NativeResult> safRead(String docId) => _call('saf_read', {'doc_id': docId});
+  Future<NativeResult> safWrite(String name, String content) =>
+      _call('saf_write', {'name': name, 'content': content});
+  Future<NativeResult> appFiles() => _call('app_files');
+
+  // ------------------------------------------------------------ terminal
+
+  Future<NativeResult> shell(String command, {int timeoutMs = 30000}) =>
+      _call('shell', {'command': command, 'timeout_ms': timeoutMs});
+  Future<NativeResult> shellCancel(int id) => _call('shell_cancel', {'id': id});
+  Future<NativeResult> shellCwd() => _call('shell_cwd');
+  Future<NativeResult> shellCd(String path) => _call('shell_cd', {'path': path});
+  Future<NativeResult> shellHistory() => _call('shell_history');
+
+  // ------------------------------------------------------------ izin
+
+  /// Minta izin runtime Android. true = diberikan.
+  Future<bool> requestPermission(String permission) async {
+    try {
+      final r = await _ch.invokeMapMethod<String, dynamic>(
+          'requestAndroidPermission', {'permission': permission});
+      return r?['granted'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Jalankan satu operasi `native:*` dari backend dengan args mentah.
+  Future<Map<String, dynamic>> runAction(String op, Map<String, dynamic> args) async {
+    final r = await _call(op, args);
+    return {
+      'ok': r.ok,
+      'result': r.ok ? _describe(r) : null,
+      'error': r.ok ? null : (r.error ?? 'aksi gagal'),
+      'exit': r.exit,
+    };
+  }
+
+  /// Ringkasan teks untuk agent dari data terstruktur.
+  String _describe(NativeResult r) {
+    final d = Map<String, dynamic>.from(r.data)..remove('ok');
+    if (r.output.isNotEmpty) return r.output;
+    return const JsonEncoder.withIndent(' ').convert(d);
+  }
+}

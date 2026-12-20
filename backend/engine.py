@@ -99,14 +99,17 @@ TOOLS = [
             "long_press(x,y), swipe(x1,y1,x2,y2,duration_ms), scroll(direction), "
             "input_text(text), key(back|home|recents|notifications), open_app(package), "
             "notifications(filter), find(text). SELALU dump dulu sebelum tap.\n"
-            "2) Preset Termux:API (info perangkat/kamera/sensor): action='termux:<preset>'. "
-            "Preset: device_info, battery, storage, network, sensors, sensor, audio_info, "
-            "toast, vibrate, notification, tts, clipboard_get, clipboard_set, "
-            "camera_photo, location, contacts, sms_list. "
-            "Untuk toast/notification/tts/clipboard_set isi argumen 'text'. "
-            "Preset sensitif (kamera, lokasi, kontak, SMS, clipboard, TTS) hanya jalan "
-            "kalau user mengaktifkan 'izinkan aksi sensitif' di tab HP aplikasi.",
-            {"action": ("string", "aksi aksesibilitas atau termux:<preset>"),
+            "2) Native Android (utama, tanpa Termux/root): action='native:<op>'. "
+            "Info: info, battery, storage, network, permissions, sensors, sensor(type), "
+            "camera_info, app_files. Aksi: camera, location, contacts, sms, toast, vibrate, "
+            "notification, clipboard_get, clipboard_set, tts, open_url, dial, share, "
+            "saf_pick, saf_list, saf_read, saf_write, file_pick. Terminal Myosa: shell(command), "
+            "shell_cancel(id), shell_cwd, shell_cd(path), shell_history. "
+            "Untuk toast/notification/tts/clipboard_set isi argumen 'text'; kamera/lokasi/"
+            "kontak/SMS butuh izin Android yang diminta dari tab HP.\n"
+            "3) Termux:API (OPSIONAL, hanya jika user memasang Termux): action='termux:<preset>' "
+            "seperti device_info, battery, sensors, camera_photo, location, contacts, sms_list.",
+            {"action": ("string", "aksi aksesibilitas, native:<op>, atau termux:<preset>"),
              "x": ("integer", "koordinat x"),
              "y": ("integer", "koordinat y"),
              "x1": ("integer", "x awal"),
@@ -118,7 +121,14 @@ TOOLS = [
              "key": ("string", "back|home|recents|notifications"),
              "package": ("string", "nama paket aplikasi"),
              "duration_ms": ("integer", "durasi swipe, default 300"),
-             "timeout_ms": ("integer", "batas waktu preset termux, default 20000")},
+             "timeout_ms": ("integer", "batas waktu preset termux/shell, default 20000"),
+             "command": ("string", "perintah untuk native:shell"),
+             "path": ("string", "path untuk native:shell_cd"),
+             "type": ("string", "tipe sensor: accelerometer|gyroscope|proximity|light|magnetometer"),
+             "mime": ("string", "tipe file untuk native:file_pick"),
+             "name": ("string", "nama file untuk native:saf_write"),
+             "doc_id": ("string", "id dokumen untuk native:saf_read"),
+             "id": ("integer", "id perintah untuk native:shell_cancel")},
             ["action"]),
 
     # --- tool server (sama seperti myosa.py versi terminal) ---
@@ -617,6 +627,9 @@ def risk_of(name: str, args: dict) -> str:
         # membaca saja: layar dan info perangkat
         if act in ("dump", "find", "notifications"):
             return "low"
+        if act.startswith("native:"):
+            from device import NATIVE_READ
+            return "low" if act[7:] in NATIVE_READ else "high"
         if act.startswith("termux:"):
             return "low" if act[7:] in TERMUX_READ_PRESETS else "high"
         return "high"
@@ -665,9 +678,10 @@ def build_system_prompt(session: Session) -> str:
         "\n## Tool phone\n"
         "Aksesibilitas: dump, find, tap, long_press, swipe, scroll, input_text, key, "
         "open_app, notifications. SELALU dump dulu sebelum tap.\n"
-        "Termux:API: action='termux:<preset>' untuk info perangkat, baterai, storage, "
-        "jaringan, sensor, kamera, lokasi, kontak, SMS, toast, getar, notifikasi, TTS, "
-        "clipboard. Preset sensitif butuh toggle 'izinkan aksi sensitif' di tab HP.",
+        "Native Android (UTAMA, tanpa Termux/root): action='native:<op>' untuk info "
+        "perangkat, baterai, storage, jaringan, sensor, kamera, lokasi, kontak, SMS, toast, "
+        "getar, notifikasi, TTS, clipboard, file SAF, dan terminal Myosa (shell). "
+        "Termux:API (OPSIONAL): action='termux:<preset>' hanya jika user memasang Termux.",
         "\n## Tim sub-agen\n"
         "Untuk tugas besar, sarankan user memakai tim 6 agen (arsitek, peneliti, "
         "bangun1, bangun2, penguji, keamanan) dari tab Chat.",

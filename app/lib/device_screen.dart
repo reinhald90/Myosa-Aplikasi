@@ -1,11 +1,17 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import 'device_service.dart';
+import 'myosa_android_bridge.dart';
 import 'termux_api.dart';
 import 'theme.dart';
 
-/// Tab HP: status layanan HP, terminal kendali (aksesibilitas), dan
-/// jembatan Termux:API untuk info perangkat / kamera / sensor.
+/// Tab HP: workspace perangkat Myosa.
+///
+/// Semua status diambil dari sistem Android lewat MyosaAndroidBridge
+/// (bukan tebakan): model, versi Android, baterai, storage, sensor,
+/// kamera, izin, layanan aktif, dan operasi terakhir.
 class DeviceScreen extends StatefulWidget {
   const DeviceScreen({super.key, required this.service});
   final DeviceService service;
@@ -15,12 +21,17 @@ class DeviceScreen extends StatefulWidget {
 }
 
 class _DeviceScreenState extends State<DeviceScreen> {
-  String? _busyPreset;
-  TermuxResult? _last;
+  String? _busy;
+  NativeResult? _last;
+  Map<String, dynamic> _info = {};
+  List<dynamic> _sensors = [];
+  Map<String, dynamic> _cam = {};
+  Map<String, dynamic> _perms = {};
+  Map<String, dynamic> _net = {};
+  bool _loading = false;
 
-  /// Preset yang ditampilkan sebagai tombol: (id, label)
   static const _quick = [
-    ('device_info', 'Info perangkat'),
+    ('info', 'Info perangkat'),
     ('battery', 'Baterai'),
     ('storage', 'Penyimpanan'),
     ('network', 'Jaringan'),
@@ -34,6 +45,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
     super.initState();
     widget.service.addListener(_onChange);
     widget.service.refreshStatus();
+    _load();
   }
 
   @override
@@ -46,124 +58,251 @@ class _DeviceScreenState extends State<DeviceScreen> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _run(String preset) async {
-    setState(() => _busyPreset = preset);
-    final r = await widget.service.runTermux(preset);
+  Future<void> _load() async {
+    if (!mounted) return;
+    setState(() => _loading = true);
+    final b = MyosaAndroidBridge.instance;
+    final info = await b.info();
+    final sensors = await b.sensors();
+    final cam = await b.cameraInfo();
+    final perms = await b.permissions();
+    final net = await b.network();
     if (!mounted) return;
     setState(() {
-      _busyPreset = null;
+      _loading = false;
+      _info = info.data;
+      _sensors = (sensors.data['sensors'] as List?) ?? [];
+      _cam = cam.data;
+      _perms = perms.data;
+      _net = net.data;
+    });
+  }
+
+  Future<void> _run(String op) async {
+    setState(() => _busy = op);
+    final r = await widget.service.runNative(op);
+    if (!mounted) return;
+    setState(() {
+      _busy = null;
       _last = r;
     });
+    if (op == 'info' || op == 'sensors') _load();
+  }
+
+  static String _bytes(num b) {
+    if (b <= 0) return '-';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    var v = b.toDouble();
+    var i = 0;
+    while (v >= 1024 && i < units.length - 1) {
+      v /= 1024;
+      i++;
+    }
+    return '${v.toStringAsFixed(v >= 100 ? 0 : 1)} ${units[i]}';
   }
 
   @override
   Widget build(BuildContext context) {
     final s = widget.service;
-    final t = TermuxApi.instance;
+    final info = _info;
+    final bat = (info['battery'] as Map?) ?? {};
+    final sto = (info['storage'] as Map?) ?? {};
     final a11yOk = s.a11yRunning;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(10, 10, 10, 20),
       children: [
-        // ------------------------------------------------ termux bridge
+        // ------------------------------------------------ identitas perangkat
         Panel(
-          accentBorder: !t.ready,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  Icon(t.ready ? Icons.check_box_outlined : Icons.check_box_outline_blank,
-                      size: 16, color: t.ready ? Ag.sage : Ag.clay),
+                  const Icon(Icons.smartphone, size: 16, color: Ag.violet),
                   const SizedBox(width: 8),
                   const Expanded(
-                    child: Text('Jembatan Termux:API',
+                    child: Text('Perangkat Android',
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                   ),
-                  const SizedBox(width: 6),
-                  Tag(t.ready ? 'SIAP' : 'BELUM SIAP',
-                      color: t.ready ? Ag.sage : Ag.clay),
+                  Tag(_loading ? 'MEMUAT' : 'SIAP', color: _loading ? Ag.clay : Ag.sage),
                 ],
               ),
               const SizedBox(height: 10),
-              StatRow('Termux', t.installed ? 'terpasang' : 'tidak terpasang',
-                  valueColor: t.installed ? Ag.sage : Ag.danger),
-              StatRow('RUN_COMMAND', t.runPermission ? 'diizinkan' : 'belum',
-                  valueColor: t.runPermission ? Ag.sage : Ag.danger),
-              StatRow('Aksi sensitif', s.allowSensitive ? 'diizinkan' : 'dimatikan',
-                  valueColor: s.allowSensitive ? Ag.clay : Ag.dimmer),
+              StatRow('Model', '${info['manufacturer'] ?? '-'} ${info['model'] ?? ''}'.trim()),
+              StatRow('Android', '${info['android_version'] ?? '-'} (SDK ${info['sdk'] ?? '-'})'),
+              StatRow('CPU', '${info['cpu_cores'] ?? '-'} core'),
+              StatRow('RAM', '${_bytes((info['ram_avail'] as num?) ?? 0)} bebas / '
+                  '${_bytes((info['ram_total'] as num?) ?? 0)}'),
+              StatRow('Uptime', info['uptime_ms'] == null ? '-'
+                  : '${Duration(milliseconds: (info['uptime_ms'] as num).toInt()).inHours} jam'),
               const SizedBox(height: 10),
-              if (!t.installed) ...[
-                const Text(
-                  'Pasang Termux (F-Droid) dan Termux:API, lalu buka lagi tab ini.',
-                  style: TextStyle(fontSize: 11.5, color: Ag.dim, height: 1.45),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SolidButton(
-                        label: 'Buka Termux',
-                        icon: Icons.open_in_new,
-                        tone: BtnTone.ghost,
-                        onPressed: t.openTermux,
-                      ),
-                    ),
-                  ],
-                ),
-              ] else if (!t.runPermission) ...[
-                const Text(
-                  'Beri izin RUN_COMMAND ke Myosa Agent di halaman izin Termux '
-                  '(Settings > Apps > Termux > izin, atau Termux > preferences).',
-                  style: TextStyle(fontSize: 11.5, color: Ag.dim, height: 1.45),
-                ),
-                const SizedBox(height: 10),
-                SolidButton(
-                  label: 'Buka Izin Termux',
-                  icon: Icons.lock_open,
-                  expand: true,
-                  onPressed: () async {
-                    final messenger = ScaffoldMessenger.of(context);
-                    final ok = await t.openTermuxPermissionSettings();
-                    if (!ok) {
-                      messenger.showSnackBar(
-                        const SnackBar(content: Text('Tidak bisa membuka pengaturan Termux')),
-                      );
-                    }
-                  },
-                ),
-              ],
-              const SizedBox(height: 10),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                value: s.allowSensitive,
-                onChanged: s.setAllowSensitive,
-                title: const Text('Izinkan aksi sensitif',
-                    style: TextStyle(fontSize: 12.5)),
-                subtitle: const Text(
-                  'kamera, lokasi, kontak, SMS, clipboard, TTS',
-                  style: TextStyle(fontSize: 11, color: Ag.dimmer),
-                ),
+              SolidButton(
+                label: 'Muat ulang info',
+                icon: Icons.refresh,
+                tone: BtnTone.ghost,
+                expand: true,
+                onPressed: _loading ? null : _load,
               ),
             ],
           ),
         ),
         const SizedBox(height: 10),
 
-        // ------------------------------------------------ preset tombol
+        // ------------------------------------------------ baterai & storage
         Panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SectionLabel('jalankan preset', icon: Icons.bolt_outlined),
+              const SectionLabel('baterai & penyimpanan', icon: Icons.battery_std),
+              StatRow('Baterai', '${bat['level'] ?? '-'}%'
+                  '${bat['charging'] == true ? ' (mengisi)' : ''}'),
+              if (bat['temperature_c'] != null)
+                StatRow('Suhu', '${bat['temperature_c']} °C'),
+              StatRow('Storage internal',
+                  '${_bytes((sto['internal_free'] as num?) ?? 0)} bebas / '
+                  '${_bytes((sto['internal_total'] as num?) ?? 0)}',
+                  valueColor: Ag.dim),
+              StatRow('Folder aplikasi', (sto['app_files_dir'] ?? '-').toString(),
+                  valueColor: Ag.dimmer),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // ------------------------------------------------ jaringan
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionLabel('jaringan', icon: Icons.wifi),
+              StatRow('Status', _net['connected'] == true ? 'tersambung' : 'tidak ada',
+                  valueColor: _net['connected'] == true ? Ag.sage : Ag.danger),
+              StatRow('Tipe', ((_net['types'] as List?) ?? []).join(', ').ifEmpty('-')),
+              StatRow('Internet', _net['validated'] == true ? 'valid' : '-'),
+              StatRow('Wifi SSID', (_net['wifi_ssid'] ?? '').toString().ifEmpty(
+                  (_net['wifi_note'] ?? '-').toString())),
+              const SizedBox(height: 6),
+              StreamBuilder<Map<String, dynamic>>(
+                stream: MyosaAndroidBridge.instance.networkStream,
+                builder: (context, snap) {
+                  final d = snap.data;
+                  return StatRow('Monitor',
+                      d == null ? 'menunggu…' : (d['connected'] == true
+                          ? 'langsung: ${d['wifi'] == true ? 'wifi' : ''}'
+                          '${d['cellular'] == true ? ' seluler' : ''}'.trim()
+                          : 'teputus'),
+                      valueColor: Ag.dimmer);
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // ------------------------------------------------ kamera & sensor
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionLabel('kamera & sensor', icon: Icons.camera_alt_outlined),
+              StatRow('Kamera', _cam['available'] == true ? 'tersedia' : 'tidak ada',
+                  valueColor: _cam['available'] == true ? Ag.sage : Ag.danger),
+              StatRow('Izin kamera', _cam['permission'] == true ? 'diberikan' : 'belum',
+                  valueColor: _cam['permission'] == true ? Ag.sage : Ag.clay),
+              StatRow('Jumlah sensor', _sensors.length.toString()),
+              if (_sensors.isNotEmpty)
+                Wrap(
+                  spacing: 5,
+                  runSpacing: 5,
+                  children: _sensors
+                      .map((e) => Tag(
+                            (e['type_name'] ?? e['name'] ?? '?').toString(),
+                            color: Ag.dim,
+                          ))
+                      .take(14)
+                      .toList(),
+                ),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(
+                  child: SolidButton(
+                    label: 'Ambil foto',
+                    icon: Icons.photo_camera_outlined,
+                    tone: BtnTone.ghost,
+                    onPressed: _busy == null ? () => _run('camera') : null,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SolidButton(
+                    label: 'Baca sensor',
+                    icon: Icons.sensors,
+                    tone: BtnTone.ghost,
+                    onPressed: _busy == null ? () => _run('sensor') : null,
+                  ),
+                ),
+              ]),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // ------------------------------------------------ izin & layanan
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionLabel('izin & layanan', icon: Icons.verified_user_outlined),
+              ...(_perms.entries
+                  .where((e) => e.value is bool)
+                  .map((e) => StatRow(
+                        e.key,
+                        e.value == true ? 'diberikan' : 'belum',
+                        valueColor: e.value == true ? Ag.sage : Ag.dimmer,
+                      ))),
+              const SizedBox(height: 8),
+              SolidButton(
+                label: a11yOk ? 'Aksesibilitas aktif' : 'Buka Aksesibilitas',
+                icon: Icons.accessibility_new,
+                tone: a11yOk ? BtnTone.ghost : BtnTone.accent,
+                expand: true,
+                onPressed: s.openSettings,
+              ),
+              const SizedBox(height: 6),
+              SolidButton(
+                label: s.notifRunning ? 'Notifikasi aktif' : 'Izin Notifikasi',
+                icon: Icons.notifications_none,
+                tone: BtnTone.ghost,
+                expand: true,
+                onPressed: s.openNotificationSettings,
+              ),
+              const SizedBox(height: 6),
+              SolidButton(
+                label: 'Pilih folder (SAF)',
+                icon: Icons.folder_open,
+                tone: BtnTone.ghost,
+                expand: true,
+                onPressed: _busy == null ? () => _run('saf_pick') : null,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // ------------------------------------------------ aksi cepat
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionLabel('jalankan operasi native', icon: Icons.bolt_outlined),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: _quick.map((e) {
-                  final busy = _busyPreset == e.$1;
-                  final enabled = t.ready && _busyPreset == null;
+                  final busy = _busy == e.$1;
+                  final enabled = _busy == null;
                   return InkWell(
                     borderRadius: BorderRadius.circular(4),
                     onTap: enabled ? () => _run(e.$1) : null,
@@ -185,8 +324,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
                             )
                           else
                             Icon(Icons.play_arrow,
-                                size: 12,
-                                color: enabled ? Ag.violet : Ag.dimmer),
+                                size: 12, color: enabled ? Ag.violet : Ag.dimmer),
                           const SizedBox(width: 5),
                           Text(e.$2,
                               style: TextStyle(
@@ -203,21 +341,17 @@ class _DeviceScreenState extends State<DeviceScreen> {
                 const SizedBox(height: 12),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(9),
                   decoration: BoxDecoration(
                     color: Ag.field,
                     borderRadius: BorderRadius.circular(4),
-                    border: Border.all(
-                        color: _last!.ok ? Ag.line : Ag.danger.withOpacity(.5)),
+                    border: Border.all(color: Ag.line),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          Icon(_last!.ok ? Icons.check : Icons.error_outline,
-                              size: 13, color: _last!.ok ? Ag.sage : Ag.danger),
-                          const SizedBox(width: 6),
                           Text(_last!.ok ? 'hasil' : 'gagal',
                               style: TextStyle(
                                 fontSize: 10,
@@ -253,50 +387,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
         ),
         const SizedBox(height: 10),
 
-        // ------------------------------------------------ terminal kendali
-        Panel(
-          accentBorder: !a11yOk,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(a11yOk ? Icons.touch_app : Icons.touch_app_outlined,
-                      size: 16, color: a11yOk ? Ag.sage : Ag.clay),
-                  const SizedBox(width: 8),
-                  const Text('Kendali layar',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                  const Spacer(),
-                  Tag(a11yOk ? 'AKTIF' : 'MATI', color: a11yOk ? Ag.sage : Ag.clay),
-                ],
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Tap, swipe, ketik, dan baca pohon UI. Dipakai agent lewat tool phone.',
-                style: TextStyle(fontSize: 11.5, color: Ag.dimmer, height: 1.4),
-              ),
-              const SizedBox(height: 10),
-              SolidButton(
-                label: a11yOk ? 'Aksesibilitas aktif' : 'Buka Aksesibilitas',
-                icon: Icons.accessibility_new,
-                tone: a11yOk ? BtnTone.ghost : BtnTone.accent,
-                expand: true,
-                onPressed: s.openSettings,
-              ),
-              const SizedBox(height: 6),
-              SolidButton(
-                label: s.notifRunning ? 'Notifikasi aktif' : 'Izin Notifikasi',
-                icon: Icons.notifications_none,
-                tone: BtnTone.ghost,
-                expand: true,
-                onPressed: s.openNotificationSettings,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-
-        // ------------------------------------------------ sambungan backend
+        // ------------------------------------------------ kanal backend
         Panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -326,13 +417,13 @@ class _DeviceScreenState extends State<DeviceScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SectionLabel('log perintah', icon: Icons.receipt_long,
+              SectionLabel('operasi terakhir', icon: Icons.receipt_long,
                   trailing: s.log.isEmpty
                       ? null
                       : Text('${s.log.length}',
                           style: const TextStyle(fontSize: 10, color: Ag.dimmer))),
               if (s.log.isEmpty)
-                const Text('Belum ada perintah.',
+                const Text('Belum ada operasi.',
                     style: TextStyle(fontSize: 11.5, color: Ag.dimmer))
               else
                 ...s.log.take(30).map((l) => Padding(
@@ -350,7 +441,92 @@ class _DeviceScreenState extends State<DeviceScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 10),
+
+        // ------------------------------------------------ Termux (opsional)
+        _TermuxOptional(service: s),
       ],
     );
   }
 }
+
+/// Integrasi opsional: shell Linux Termux untuk backend sekunder.
+/// BUKAN syarat kendali HP; disembunyikan di balik expander.
+class _TermuxOptional extends StatefulWidget {
+  const _TermuxOptional({required this.service});
+  final DeviceService service;
+
+  @override
+  State<_TermuxOptional> createState() => _TermuxOptionalState();
+}
+
+class _TermuxOptionalState extends State<_TermuxOptional> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TermuxApi.instance;
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _open = !_open),
+            child: Row(
+              children: [
+                Icon(_open ? Icons.expand_less : Icons.expand_more, size: 16, color: Ag.dimmer),
+                const SizedBox(width: 6),
+                const Expanded(
+                  child: Text('Termux (opsional)',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                ),
+                Tag(t.ready ? 'SIAP' : 'OPSIONAL', color: Ag.dimmer),
+              ],
+            ),
+          ),
+          if (_open) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'Kendali HP Myosa TIDAK butuh Termux. Bagian ini hanya untuk '
+              'menjalankan shell Linux terpisah / backend sekunder di HP.',
+              style: TextStyle(fontSize: 11.5, color: Ag.dimmer, height: 1.4),
+            ),
+            const SizedBox(height: 8),
+            StatRow('Termux', t.installed ? 'terpasang' : 'tidak terpasang',
+                valueColor: t.installed ? Ag.sage : Ag.dimmer),
+            StatRow('RUN_COMMAND', t.runPermission ? 'diizinkan' : 'belum',
+                valueColor: t.runPermission ? Ag.sage : Ag.dimmer),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(
+                child: SolidButton(
+                  label: 'Buka Termux',
+                  icon: Icons.open_in_new,
+                  tone: BtnTone.ghost,
+                  onPressed: t.installed ? t.openTermux : null,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SolidButton(
+                  label: 'Izin Termux',
+                  icon: Icons.lock_open,
+                  tone: BtnTone.ghost,
+                  onPressed: t.openTermuxPermissionSettings,
+                ),
+              ),
+            ]),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+extension _IfEmpty on String {
+  String ifEmpty(String fallback) => isEmpty ? fallback : this;
+}
+
+/// Helper kecil untuk menampilkan JSON mentah saat debug.
+String prettyJson(Map<String, dynamic> m) =>
+    const JsonEncoder.withIndent(' ').convert(m);

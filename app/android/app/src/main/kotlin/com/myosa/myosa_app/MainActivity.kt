@@ -3,6 +3,7 @@ package com.myosa.myosa_app
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
 import android.os.Build
 import android.provider.Settings
 import android.text.TextUtils
@@ -10,6 +11,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
@@ -35,6 +37,11 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result -> handle(call, result) }
+        // Aliran langsung: status jaringan & sensor (EventChannel).
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, MyosaEventStreams.NETWORK_CHANNEL)
+            .setStreamHandler(MyosaEventStreams.NetworkHandler(this))
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, MyosaEventStreams.SENSOR_CHANNEL)
+            .setStreamHandler(MyosaEventStreams.SensorHandler(this))
     }
 
     private fun isAccessibilityEnabled(): Boolean {
@@ -93,7 +100,10 @@ class MainActivity : FlutterActivity() {
 
             "run" -> runAction(call, result)
 
-            // ------------------------------------------------ Termux:API
+            // ------------------------------------------------ native (utama)
+            "native" -> handleNative(call, result)
+
+            // ------------------------------------------------ Termux (opsional)
             "termuxStatus" -> result.success(TermuxBridge.status(
                 this, packageName, { it }))
 
@@ -122,9 +132,10 @@ class MainActivity : FlutterActivity() {
             "termuxOpenApp" -> result.success(TermuxBridge.openTermux(this))
 
             "requestAndroidPermission" -> {
-                val preset = call.argument<String>("preset") ?: ""
-                val perm = TermuxBridge.androidPermissionFor(preset)
-                if (perm == null) {
+                // Terima nama izin langsung (native:) atau preset lama (termux: opsional).
+                val perm = call.argument<String>("permission")
+                    ?: TermuxBridge.androidPermissionFor(call.argument<String>("preset") ?: "")
+                if (perm == null || perm.isEmpty()) {
                     result.success(mapOf("granted" to true, "permission" to ""))
                 } else if (ContextCompat.checkSelfPermission(this, perm) ==
                     PackageManager.PERMISSION_GRANTED) {
@@ -164,6 +175,102 @@ class MainActivity : FlutterActivity() {
             "error" to if (granted) null else "izin ditolak user"
         ))
         pendingPerm = null
+    }
+
+    // ------------------------------------------------------------ native
+
+    /** Hasil asinkron dari dialog sistem (kamera, SAF, file picker) -> Dart. */
+    private var activityResultSink: ((String, org.json.JSONObject) -> Unit)? = null
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        MyosaNativeActions.onActivityResult(this, requestCode, resultCode, data) { kind, o ->
+            activityResultSink?.invoke(kind, o)
+        }
+    }
+
+    /**
+     * Channel `myosa/native` untuk `native:*` dari backend:
+     *   info, battery, storage, network, permissions, sensors, sensor, camera_info,
+     *   camera, location, contacts, sms, toast, vibrate, notification,
+     *   clipboard_get, clipboard_set, tts, open_url, dial, share, saf_pick,
+     *   saf_list, saf_read, saf_write, file_pick, app_files, shell, shell_cancel,
+     *   shell_cwd, shell_cd, shell_history.
+     */
+    private fun handleNative(call: MethodCall, result: MethodChannel.Result) {
+        val op = call.argument<String>("op") ?: ""
+        val a = call.argument<Map<String, Any?>>("args") ?: emptyMap()
+        fun ok(o: org.json.JSONObject) = result.success(o.toString())
+        fun err(msg: String) = result.success(org.json.JSONObject().put("ok", false).put("error", msg).toString())
+        val b = MyosaAndroidBridge
+
+        when (op) {
+            "info" -> ok(b.deviceInfo(this))
+            "battery" -> ok(b.battery(this))
+            "storage" -> ok(b.storage(this))
+            "network" -> ok(b.network(this))
+            "permissions" -> ok(b.permissions(this))
+            "sensors" -> ok(org.json.JSONObject().put("ok", true).put("sensors", b.sensors(this)))
+            "sensor" -> {
+                val type = (a["type"] as? String) ?: "accelerometer"
+                val map = mapOf("accelerometer" to Sensor.TYPE_ACCELEROMETER,
+                    "gyroscope" to Sensor.TYPE_GYROSCOPE,
+                    "proximity" to Sensor.TYPE_PROXIMITY,
+                    "light" to Sensor.TYPE_LIGHT,
+                    "magnetometer" to Sensor.TYPE_MAGNETIC_FIELD,
+                    "pressure" to Sensor.TYPE_PRESSURE,
+                    "step_counter" to Sensor.TYPE_STEP_COUNTER)
+                val t = map[type] ?: return err("tipe sensor tidak dikenal: $type")
+                b.readSensor(this, t, (a["timeout_ms"] as? Number)?.toLong() ?: 2000) { ok(it) }
+            }
+            "camera_info" -> ok(b.cameraInfo(this))
+            "camera" -> ok(MyosaNativeActions.cameraIntent(this))
+            "location" -> ok(MyosaNativeActions.location(this))
+            "contacts" -> ok(MyosaNativeActions.contacts(this, (a["limit"] as? Number)?.toInt() ?: 20))
+            "sms" -> ok(MyosaNativeActions.smsList(this, (a["limit"] as? Number)?.toInt() ?: 10))
+            "toast" -> ok(b.toast(this, (a["text"] as? String) ?: ""))
+            "vibrate" -> ok(b.vibrate(this, (a["ms"] as? Number)?.toLong() ?: 400))
+            "notification" -> ok(b.notification(this,
+                (a["title"] as? String) ?: "Myosa", (a["text"] as? String) ?: ""))
+            "clipboard_get" -> ok(b.clipboardGet(this))
+            "clipboard_set" -> ok(b.clipboardSet(this, (a["text"] as? String) ?: ""))
+            "tts" -> b.speak(this, (a["text"] as? String) ?: "") { ok(it) }
+            "open_url" -> ok(b.openUrl(this, (a["url"] as? String) ?: ""))
+            "dial" -> ok(b.dial(this, (a["number"] as? String) ?: ""))
+            "share" -> ok(b.shareText(this, (a["text"] as? String) ?: ""))
+
+            "saf_pick" -> {
+                activityResultSink = { kind, o ->
+                    runOnUiThread { result.success(org.json.JSONObject().put("kind", kind).put("data", o).toString()) }
+                }
+                ok(MyosaNativeActions.openDocumentTree(this))
+            }
+            "file_pick" -> {
+                activityResultSink = { kind, o ->
+                    runOnUiThread { result.success(org.json.JSONObject().put("kind", kind).put("data", o).toString()) }
+                }
+                ok(MyosaNativeActions.openFile(this, (a["mime"] as? String) ?: ""))
+            }
+            "saf_list" -> ok(MyosaStorageBridge.list(this))
+            "saf_read" -> ok(MyosaStorageBridge.read(this, (a["doc_id"] as? String) ?: ""))
+            "saf_write" -> ok(MyosaStorageBridge.write(this,
+                (a["name"] as? String) ?: "myosa.txt", (a["content"] as? String) ?: ""))
+            "app_files" -> ok(MyosaStorageBridge.appFiles(this))
+
+            "shell" -> MyCommandExecutor.run(this, (a["command"] as? String) ?: "",
+                (a["timeout_ms"] as? Number)?.toLong() ?: 30000) { o ->
+                runOnUiThread { result.success(o.toString()) }
+            }
+            "shell_cancel" -> ok(MyCommandExecutor.cancel((a["id"] as? Number)?.toInt() ?: -1))
+            "shell_cwd" -> ok(org.json.JSONObject().put("ok", true)
+                .put("cwd", MyCommandExecutor.cwdPath(this))
+                .put("running", MyCommandExecutor.runningIds()))
+            "shell_cd" -> ok(MyCommandExecutor.setCwd(this, (a["path"] as? String) ?: ""))
+            "shell_history" -> ok(org.json.JSONObject().put("ok", true)
+                .put("history", MyCommandExecutor.historyList()))
+
+            else -> err("operasi native tidak dikenal: $op")
+        }
     }
 
     /** Apakah layanan pembaca notifikasi sudah diizinkan user. */

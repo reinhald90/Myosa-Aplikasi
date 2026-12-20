@@ -23,11 +23,12 @@ void main() {
     await t.pumpWidget(_wrap(DeviceScreen(service: svc)));
     await t.pump(const Duration(milliseconds: 50));
 
-    expect(find.text('Jembatan Termux:API'), findsOneWidget);
-    expect(find.text('Kendali layar'), findsOneWidget);
+    expect(find.text('Perangkat Android'), findsOneWidget);
+    expect(find.text('BATERAI & PENYIMPANAN'), findsOneWidget);
     expect(find.text('KANAL BACKEND'), findsNothing,
         reason: 'panel kanal backend di luar viewport awal');
-    expect(find.text('Izinkan aksi sensitif'), findsOneWidget);
+    expect(find.text('IZIN & LAYANAN'), findsNothing,
+        reason: 'panel izin di luar viewport awal (ListView lazy)');
 
     // sangat kecil / layar HP: tidak boleh overflow
     t.view.physicalSize = const Size(1080, 2400);
@@ -43,7 +44,7 @@ void main() {
     await t.pumpWidget(_wrap(DeviceScreen(service: svc)));
     await t.pump(const Duration(milliseconds: 50));
     expect(find.text('Baterai'), findsOneWidget);
-    expect(find.text('Info perangkat'), findsOneWidget);
+    expect(find.text('Muat ulang info'), findsOneWidget);
     svc.dispose();
   });
 }

@@ -246,12 +246,16 @@ class SolidButton extends StatelessWidget {
                             Icon(icon, size: 16, color: fg),
                             const SizedBox(width: 7),
                           ],
-                          Text(
-                            label,
-                            style: TextStyle(
-                              color: fg,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
+                          Flexible(
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: fg,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ],

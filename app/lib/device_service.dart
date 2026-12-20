@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'api.dart';
+import 'myosa_android_bridge.dart';
 import 'termux_api.dart';
 
 /// Menyambungkan HP ke backend (`/ws/device`) dan menjalankan aksi yang diminta.
@@ -148,7 +149,9 @@ class DeviceService extends ChangeNotifier {
 
     Map<String, dynamic> res;
     try {
-      if (_isTermuxPreset(action)) {
+      if (_isNativeAction(action)) {
+        res = await _runNative(action, args);
+      } else if (_isTermuxPreset(action)) {
         res = await _runTermux(action, args);
       } else if (action == 'open_app') {
         final r = await _channel.invokeMapMethod<String, dynamic>('openApp',
@@ -171,6 +174,19 @@ class DeviceService extends ChangeNotifier {
       'result': res['result'],
       'error': res['error'],
     }));
+  }
+
+  /// Aksi `native:*`: jalur utama kendali HP lewat Android SDK (tanpa Termux).
+  static const _nativePrefix = 'native:';
+
+  bool _isNativeAction(String action) => action.startsWith(_nativePrefix);
+
+  Future<Map<String, dynamic>> _runNative(
+      String action, Map<String, dynamic> args) async {
+    final op = action.substring(_nativePrefix.length);
+    final clean = Map<String, dynamic>.from(args)..remove('args');
+    final r = await MyosaAndroidBridge.instance.runAction(op, clean);
+    return r;
   }
 
   /// Aksi `phone` dari agent yang dijalankan lewat Termux:API, bukan aksesibilitas.
@@ -207,6 +223,18 @@ class DeviceService extends ChangeNotifier {
     );
     _addLog('termux ${r.ok ? 'ok' : 'gagal'}: ${r.summary}');
     return r;
+  }
+
+  /// Preset native dijalankan langsung dari aplikasi (tombol di tab HP).
+  Future<NativeResult> runNative(String op, [Map<String, dynamic> args = const {}]) async {
+    _addLog('native: $op');
+    final r = await MyosaAndroidBridge.instance.runAction(op, args);
+    _addLog('native ${r['ok'] == true ? 'ok' : 'gagal'}: ${r['error'] ?? ''}');
+    return NativeResult(
+      ok: r['ok'] == true,
+      output: (r['result'] ?? '').toString(),
+      error: r['error']?.toString(),
+    );
   }
 
   void setAllowSensitive(bool v) {
