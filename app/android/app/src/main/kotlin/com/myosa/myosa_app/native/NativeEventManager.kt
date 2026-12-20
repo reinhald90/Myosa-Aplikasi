@@ -46,19 +46,31 @@ object NativeEventManager {
             emit()
         }
 
+        /**
+         * Pengiriman ke Dart WAJIB di main thread. Callback ConnectivityManager
+         * datang dari thread lain; memanggil sink dari sana bisa membuat proses
+         * mati (force close) saat tab HP dibuka.
+         */
         private fun emit() {
-            val s = sink ?: return
-            val cm = cm ?: return
-            val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
-            val o = JSONObject()
-            o.put("connected", caps != null)
-            o.put("wifi", caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true)
-            o.put("cellular", caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true)
-            o.put("vpn", caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true)
-            o.put("metered", caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false)
-            o.put("down_kbps", caps?.linkDownstreamBandwidthKbps ?: 0)
-            o.put("up_kbps", caps?.linkUpstreamBandwidthKbps ?: 0)
-            s.success(o.toString())
+            val handler = android.os.Handler(android.os.Looper.getMainLooper())
+            handler.post {
+                val s = sink ?: return@post
+                val cm = cm ?: return@post
+                try {
+                    val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+                    val o = JSONObject()
+                    o.put("connected", caps != null)
+                    o.put("wifi", caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true)
+                    o.put("cellular", caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true)
+                    o.put("vpn", caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true)
+                    o.put("metered", caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false)
+                    o.put("down_kbps", caps?.linkDownstreamBandwidthKbps ?: 0)
+                    o.put("up_kbps", caps?.linkUpstreamBandwidthKbps ?: 0)
+                    s.success(o.toString())
+                } catch (e: Exception) {
+                    try { s.error("E_NET", e.message, null) } catch (_: Exception) {}
+                }
+            }
         }
 
         override fun onCancel(arguments: Any?) {
@@ -78,33 +90,52 @@ object NativeEventManager {
         private val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         private var sink: EventChannel.EventSink? = null
         private val active = AtomicBoolean(false)
+        private val main = android.os.Handler(android.os.Looper.getMainLooper())
+        private var lastEmit = 0L
 
         override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
             sink = events
             active.set(true)
             for (t in listOf(Sensor.TYPE_ACCELEROMETER, Sensor.TYPE_GYROSCOPE,
                 Sensor.TYPE_PROXIMITY, Sensor.TYPE_LIGHT, Sensor.TYPE_MAGNETIC_FIELD)) {
-                sm.getDefaultSensor(t)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+                try {
+                    sm.getDefaultSensor(t)?.let {
+                        sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+                    }
+                } catch (_: Exception) {
+                    // sensor tertentu bisa tidak tersedia; lanjut ke sensor lain
+                }
             }
         }
 
         override fun onSensorChanged(e: SensorEvent) {
             if (!active.get()) return
+            // Sensor mengirim ratusan event/detik; UI cukup ~10/detik.
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastEmit < 100) return
+            lastEmit = now
             val values = JSONArray()
             for (v in e.values) values.put(v.toDouble())
-            sink?.success(JSONObject()
+            val payload = JSONObject()
                 .put("type", e.sensor.type)
                 .put("name", SensorManagerModule.typeName(e.sensor.type))
                 .put("values", values)
                 .put("timestamp_ns", e.timestamp)
-                .toString())
+                .toString()
+            // EventSink hanya boleh dipanggil dari main thread.
+            main.post {
+                try {
+                    sink?.success(payload)
+                } catch (_: Exception) {
+                }
+            }
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
         override fun onCancel(arguments: Any?) {
             active.set(false)
-            sm.unregisterListener(this)
+            try { sm.unregisterListener(this) } catch (_: Exception) {}
             sink = null
         }
     }

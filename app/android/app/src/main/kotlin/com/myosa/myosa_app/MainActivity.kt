@@ -99,6 +99,22 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
+        // Jaring pengaman: exception dari modul native mana pun dikembalikan
+        // sebagai error ke Dart, bukan mematikan aplikasi (force close).
+        try {
+            dispatch(call, result)
+        } catch (e: Throwable) {
+            try {
+                result.success(mapOf(
+                    "ok" to false,
+                    "error" to "${e.javaClass.simpleName}: ${e.message}"
+                ))
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun dispatch(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "status" -> result.success(mapOf(
                 "enabled" to isAccessibilityEnabled(),
@@ -283,6 +299,21 @@ class MainActivity : FlutterActivity() {
         }
         val b = MyosaAndroidBridge
 
+        try {
+            dispatchNative(op, a, result, ::ok, ::err, b)
+        } catch (e: Throwable) {
+            err("${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    private fun dispatchNative(
+        op: String,
+        a: Map<String, Any?>,
+        result: MethodChannel.Result,
+        ok: (org.json.JSONObject) -> Unit,
+        err: (String) -> Unit,
+        b: MyosaAndroidBridge,
+    ) {
         when (op) {
             "info" -> ok(b.deviceInfo(this))
             "battery" -> ok(b.battery(this))

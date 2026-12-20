@@ -10,8 +10,10 @@ import 'chat_controller.dart';
 import 'composer_attachments.dart';
 import 'markdown_view.dart';
 import 'models.dart';
+import 'myosa_android_bridge.dart';
 import 'screen_capture.dart';
 import 'theme.dart';
+import 'tool_output_view.dart';
 
 /// Layar chat utama: workspace percakapan ala Hermes.
 ///
@@ -541,6 +543,11 @@ class _MessageRow extends StatelessWidget {
                           if (bubble.attachments.isNotEmpty)
                             AttachmentStrip(items: bubble.attachments),
                           if (bubble.text.isNotEmpty) MarkdownView(bubble.text),
+                          if (!bubble.pending && bubble.text.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: _MsgActions(text: bubble.text),
+                            ),
                         ],
                       ),
               ),
@@ -639,67 +646,122 @@ class _ToolRow extends StatefulWidget {
 class _ToolRowState extends State<_ToolRow> {
   bool _open = false;
 
+  Color get _tone {
+    final b = widget.bubble;
+    if (b.pending) return Ag.clay;
+    return b.ok ? Ag.sage : Ag.danger;
+  }
+
+  String get _stateLabel {
+    final b = widget.bubble;
+    if (b.pending) return 'menjalankan';
+    return b.ok ? 'selesai' : 'gagal';
+  }
+
   @override
   Widget build(BuildContext context) {
     final b = widget.bubble;
-    final color = Ag.riskColor(b.risk);
     final has = b.output.isNotEmpty;
-    final state = b.pending
-        ? 'menjalankan'
-        : (b.ok ? 'selesai' : 'gagal');
+    final tone = _tone;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10, left: 31),
       decoration: BoxDecoration(
         color: Ag.bgRaised,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(6),
         border: Border.all(color: Ag.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            borderRadius: BorderRadius.circular(5),
+            borderRadius: BorderRadius.circular(6),
             onTap: has ? () => setState(() => _open = !_open) : null,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.fromLTRB(10, 9, 8, 9),
               child: Row(
                 children: [
-                  Icon(
-                    b.pending
-                        ? Icons.sync
-                        : (b.ok ? Icons.check_circle_outline : Icons.block),
-                    size: 13,
-                    color: b.pending ? Ag.clay : (b.ok ? Ag.sage : Ag.danger),
-                  ),
-                  const SizedBox(width: 7),
-                  Text(b.tool,
-                      style: const TextStyle(
-                          fontFamily: Ag.mono,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: Ag.dim)),
-                  const SizedBox(width: 6),
-                  Text(state,
-                      style: TextStyle(fontFamily: Ag.mono, fontSize: 9.5, color: color)),
-                  const Spacer(),
-                  if (b.argsPreview.isNotEmpty)
-                    InkWell(
-                      onTap: () {
-                        Clipboard.setData(ClipboardData(text: b.argsPreview));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Argumen disalin'),
-                              duration: Duration(milliseconds: 900)),
-                        );
-                      },
-                      child: const Padding(
-                        padding: EdgeInsets.all(3),
-                        child: Icon(Icons.copy_rounded, size: 12, color: Ag.dimmer),
-                      ),
+                  Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      color: tone.withOpacity(.13),
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(color: tone.withOpacity(.42)),
                     ),
+                    child: Center(
+                      child: b.pending
+                          ? SizedBox(
+                              width: 11,
+                              height: 11,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 1.6, color: tone),
+                            )
+                          : Icon(
+                              b.ok ? Icons.check_rounded : Icons.priority_high_rounded,
+                              size: 13,
+                              color: tone,
+                            ),
+                    ),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                b.tool,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontFamily: Ag.mono,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Ag.text),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: tone.withOpacity(.12),
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                              child: Text(
+                                _stateLabel,
+                                style: TextStyle(
+                                    fontSize: 8.5,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: .3,
+                                    color: tone),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (b.argsPreview.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              b.argsPreview,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontFamily: Ag.mono,
+                                  fontSize: 9.8,
+                                  color: Ag.dimmer),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                   if (has)
                     Icon(_open ? Icons.expand_less : Icons.expand_more,
-                        size: 15, color: Ag.dimmer),
+                        size: 17, color: Ag.dimmer),
                 ],
               ),
             ),
@@ -707,18 +769,7 @@ class _ToolRowState extends State<_ToolRow> {
           if (_open && has)
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Ag.field,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: Ag.line),
-                ),
-                child: Text(b.output,
-                    style: const TextStyle(
-                        fontFamily: Ag.mono, fontSize: 10.5, height: 1.45, color: Ag.dim)),
-              ),
+              child: ToolOutputView(text: b.output, ok: b.ok),
             ),
         ],
       ),
@@ -1001,6 +1052,76 @@ class _SendBtn extends StatelessWidget {
           child: Icon(icon, size: 18, color: on ? Colors.white : Ag.dim),
         ),
       ),
+    );
+  }
+}
+
+/// Aksi di bawah jawaban agent: salin teks atau bagikan ke aplikasi lain.
+class _MsgActions extends StatefulWidget {
+  const _MsgActions({required this.text});
+  final String text;
+
+  @override
+  State<_MsgActions> createState() => _MsgActionsState();
+}
+
+class _MsgActionsState extends State<_MsgActions> {
+  bool _copied = false;
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.text));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Jawaban disalin'),
+      duration: Duration(milliseconds: 1000),
+    ));
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    if (mounted) setState(() => _copied = false);
+  }
+
+  Future<void> _share() async {
+    final r = await MyosaAndroidBridge.instance.share(widget.text);
+    if (!mounted) return;
+    if (!r.ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Tidak bisa membagikan: ${r.error ?? 'gagal'}')),
+      );
+    }
+  }
+
+  Widget _btn(IconData icon, String label, VoidCallback onTap, {Color? color}) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(5),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: color ?? Ag.dimmer),
+            const SizedBox(width: 5),
+            Text(label,
+                style: TextStyle(fontSize: 10.5, color: color ?? Ag.dimmer)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        _btn(
+          _copied ? Icons.check_rounded : Icons.copy_rounded,
+          _copied ? 'Tersalin' : 'Salin',
+          _copy,
+          color: _copied ? Ag.sage : null,
+        ),
+        const SizedBox(width: 4),
+        _btn(Icons.ios_share_rounded, 'Bagikan', _share),
+      ],
     );
   }
 }
