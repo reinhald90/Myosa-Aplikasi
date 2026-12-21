@@ -579,6 +579,56 @@ async def list_models(prov: dict) -> list[dict]:
     return out
 
 
+
+# ------------------------------------------------------------------ cek model hidup/mati
+
+async def ping_model(prov: dict, model: str, timeout: float = 20.0) -> dict:
+    """Uji cepat satu model: hidup (bisa menjawab) atau mati (gagal).
+
+    Kembalikan {"model", "ok", "status", "latency_ms", "error"}.
+    Permintaan seminimal mungkin: max_tokens 1-8, tanpa tools.
+    """
+    import time as _t
+    kind = detect_kind(prov)
+    base = (prov.get("base_url") or DEFAULT_BASE.get(kind, DEFAULT_BASE["openai"])).rstrip("/")
+    key = prov.get("api_key") or ""
+    t0 = _t.time()
+    status = 0
+    err = ""
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=8.0)) as cl:
+            if kind == "anthropic":
+                b = base[:-3] if base.endswith("/v1") else base
+                r = await cl.post(f"{b}/v1/messages",
+                                  headers={"x-api-key": key,
+                                           "anthropic-version": ANTHROPIC_VERSION,
+                                           "content-type": "application/json"},
+                                  json={"model": model, "max_tokens": 4,
+                                        "messages": [{"role": "user", "content": "hi"}]})
+            elif kind == "gemini":
+                r = await cl.post(f"{base}/models/{model}:generateContent?key={key}",
+                                  json={"contents": [{"role": "user", "parts": [{"text": "hi"}]}],
+                                        "generationConfig": {"maxOutputTokens": 4}})
+            elif kind == "responses":
+                r = await cl.post(f"{base}/responses",
+                                  headers={"Authorization": f"Bearer {key}"},
+                                  json={"model": model, "input": "hi", "max_output_tokens": 8})
+            else:
+                r = await cl.post(f"{base}/chat/completions",
+                                  headers={"Authorization": f"Bearer {key}"},
+                                  json={"model": model, "max_tokens": 4,
+                                        "messages": [{"role": "user", "content": "hi"}]})
+            status = r.status_code
+            if status >= 400:
+                err = r.text[:240]
+    except Exception as e:  # noqa: BLE001
+        err = f"{type(e).__name__}: {e}"
+        status = status or 0
+    ms = int((_t.time() - t0) * 1000)
+    ok = (200 <= status < 300) and not err
+    return {"model": model, "ok": ok, "status": status, "latency_ms": ms, "error": err}
+
+
 def check_env() -> dict:
     """Laporan kecil untuk doctor: provider apa yang tersedia di lingkungan."""
     return {

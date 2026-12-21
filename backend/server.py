@@ -495,6 +495,56 @@ async def refresh_models() -> dict:
     return {"count": len(models), "models": models, "kind": providers.detect_kind(prov)}
 
 
+
+# ---- cek model hidup/mati (dipasang saat setup provider) ----
+
+class CheckModelsIn(BaseModel):
+    models: list[str] = Field(default_factory=list)
+    timeout: float = 20.0
+    save_alive: bool = False
+
+
+@app.get("/api/models/health", dependencies=[Depends(auth)])
+def models_health(models: str = Query(default=""), timeout: float = Query(default=20.0, ge=2, le=60)) -> dict:
+    """Cek cepat satu model (?models=a,b) atau semua model provider bila kosong."""
+    prov = CFG.get("provider", {})
+    if not (prov.get("api_key") or "").strip():
+        raise HTTPException(status_code=400, detail="API key provider belum diisi di aplikasi")
+    names = [m.strip() for m in models.split(",") if m.strip()]
+    return {"pending": names, "note": "pakai POST /api/models/health untuk daftar banyak"}
+
+
+@app.post("/api/models/health", dependencies=[Depends(auth)])
+async def models_health_post(body: CheckModelsIn) -> dict:
+    """Uji paralel model: hidup/mati + latensi. Dipakai saat memasang provider."""
+    prov = CFG.get("provider", {})
+    if not (prov.get("api_key") or "").strip():
+        raise HTTPException(status_code=400, detail="API key provider belum diisi di aplikasi")
+    names = [m.strip() for m in body.models if m.strip()]
+    if not names:
+        try:
+            listed = await providers.list_models(prov)
+            names = [m["id"] for m in listed]
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(status_code=502, detail=f"gagal mengambil daftar model: {e}")
+    if len(names) > 200:
+        names = names[:200]
+    sem = asyncio.Semaphore(8)
+
+    async def one(m: str) -> dict:
+        async with sem:
+            return await providers.ping_model(prov, m, body.timeout)
+
+    rows = await asyncio.gather(*(one(m) for m in names))
+    alive = [r for r in rows if r["ok"]]
+    dead = [r for r in rows if not r["ok"]]
+    if body.save_alive and alive:
+        CFG.setdefault("provider", {})["models_alive"] = [r["model"] for r in alive]
+        CFG["provider"]["models_checked_at"] = time.time()
+        save_cfg(CFG)
+    return {"count": len(rows), "alive": len(alive), "dead": len(dead),
+            "results": rows}
+
 # ---- github ----
 
 @app.get("/api/github", dependencies=[Depends(auth)])

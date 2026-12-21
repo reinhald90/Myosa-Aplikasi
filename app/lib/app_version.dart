@@ -6,14 +6,14 @@ class AppVersion {
   const AppVersion._();
 
   /// Versi semantik tanpa build number.
-  static const String name = '3.1.0';
+  static const String name = '3.2.0';
 
   /// Build number (naik tiap rilis APK).
-  static const int build = 20;
+  static const int build = 21;
 
   /// Label lengkap untuk ditampilkan, mis. "1.6.0 (10)".
   static String get label => '$name ($build)';
 
   /// Nama rilis yang dibaca manusia.
-  static const String codename = 'Perintah Garis Miring ala Claude';
+  static const String codename = 'Cek Model Hidup/Mati';
 }

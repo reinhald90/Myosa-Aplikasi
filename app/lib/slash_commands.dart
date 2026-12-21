@@ -103,6 +103,11 @@ const List<SlashCommand> kSlashCommands = [
       name: 'status', title: 'Status sesi', group: 'Sistem',
       desc: 'Tampilkan model, persona, mode, izin, dan kedalaman berpikir aktif.',
       icon: Icons.info_outline_rounded),
+  SlashCommand(
+      name: 'health', title: 'Cek model hidup/mati', group: 'Model', args: '[model...]',
+      desc: 'Uji model provider: HIDUP + latensi atau MATI + kode galat. '
+          'Tanpa argumen: semua model yang pernah diambil.',
+      icon: Icons.monitor_heart_outlined),
 ];
 
 /// Cocokkan ketikan user dengan perintah. Mengembalikan daftar terurut.
@@ -511,6 +516,27 @@ Future<SlashResult?> runSlashCommand(String raw) async {
           return '  ${m['name']} = ${m['value_masked']}';
         }).join('\n');
         return SlashResult('vault', rows.isEmpty ? '(vault kosong)' : rows);
+      case 'health':
+        List<String> target;
+        if (arg.isNotEmpty) {
+          target = arg.split(RegExp(r'[\s,]+')).where((e) => e.isNotEmpty).toList();
+        } else {
+          final d = await api.post('/api/models', {});
+          target = (d['models'] as List? ?? [])
+              .map((e) => '${(e as Map)['id']}')
+              .where((e) => e.isNotEmpty)
+              .toList();
+        }
+        if (target.isEmpty) return const SlashResult('health', '(tidak ada model)', ok: false);
+        final r = await api.post('/api/models/health', {'models': target, 'timeout': 20});
+        final rows = (r['results'] as List? ?? []).map((e) {
+          final m = e as Map;
+          final ok = m['ok'] == true;
+          return '  ${ok ? 'HIDUP' : 'MATI '} ${m['model']}'
+              '${ok ? '  ${m['latency_ms']}ms' : '  HTTP ${m['status']} ${m['error'] ?? ''}'.split('\n').first}';
+        }).join('\n');
+        return SlashResult('health',
+            'Hidup ${r['alive']} · Mati ${r['dead']} · total ${r['count']}\n$rows');
       case 'doctor':
         final d = await api.get('/api/doctor');
         final rows = (d['checks'] as List? ?? []).map((e) {
