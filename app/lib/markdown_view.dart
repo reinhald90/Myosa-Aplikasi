@@ -35,11 +35,23 @@ class MarkdownView extends StatelessWidget {
 }
 
 /// Blok kode: header bahasa + tombol salin.
+///
+/// `code` bisa berarti dua hal di markdown: span inline pendek (`` `x` ``,
+/// biasa dipakai untuk menyebut nama file/variabel di tengah kalimat) atau
+/// blok kode berpagar (``` ``` ```). flutter_markdown memanggil builder ini
+/// untuk KEDUANYA — kalau tidak dibedakan, tiap sebutan singkat ikut jadi
+/// kartu kode penuh dan merusak alur teks (list jadi berantakan). Jadi:
+/// hanya span yang benar-benar multi-baris atau punya tag bahasa eksplisit
+/// (```dart) yang dijadikan kartu; sisanya dibiarkan `null` supaya jatuh
+/// balik ke gaya inline bawaan (`styleSheet.code`, tetap monospace + latar
+/// halus, tapi menyatu dengan baris teks).
 class _CodeBuilder extends MarkdownElementBuilder {
   @override
   Widget? visitElementAfter(element, TextStyle? preferredStyle) {
     final code = element.textContent;
     final lang = _lang(element);
+    final isBlock = code.contains('\n') || lang.isNotEmpty;
+    if (!isBlock) return null;
     return _CodeBlock(code: code, lang: lang);
   }
 

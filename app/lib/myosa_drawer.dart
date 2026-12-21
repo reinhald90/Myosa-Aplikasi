@@ -241,14 +241,6 @@ class _MyosaDrawerState extends State<MyosaDrawer> {
                     ..._chats.take(_searching ? 20 : 5).map((c) => _chatRow(c)),
 
                   const SizedBox(height: 4),
-                  _divider('Workspace'),
-                  _item(Icons.memory_outlined, 'Agent', NavTarget.agent,
-                      trailing: _chip('${st.mode.toUpperCase()} · L${st.perm}')),
-                  _item(Icons.folder_outlined, 'Files', NavTarget.files),
-                  _item(Icons.code_outlined, 'Terminal', NavTarget.terminal),
-                  _item(Icons.phone_android_outlined, 'Phone Control', NavTarget.phone),
-                  _item(Icons.handyman_outlined, 'Tools', NavTarget.tools),
-
                   _divider('Infrastructure'),
                   _item(Icons.monitor_heart_outlined, 'Backend Status',
                       NavTarget.backendStatus),

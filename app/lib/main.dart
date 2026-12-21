@@ -15,6 +15,7 @@ import 'files_screen.dart';
 import 'history_models.dart';
 import 'models.dart';
 import 'myosa_drawer.dart';
+import 'nav_rail.dart';
 import 'provider_screen.dart';
 import 'secondary_screen.dart';
 import 'settings_screen.dart';
@@ -291,7 +292,18 @@ class _RootShellState extends State<RootShell> {
       ),
       body: SafeArea(
         bottom: false,
-        child: isChat ? _chatView() : _paneView(),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            IconRail(
+              active: _view,
+              online: _chat.state == ConnState.online,
+              onTap: (t) => setState(() => _view = t),
+              onOpenDrawer: () => _scaffold.currentState?.openDrawer(),
+            ),
+            Expanded(child: isChat ? _chatView() : _paneView()),
+          ],
+        ),
       ),
     );
   }
@@ -329,7 +341,6 @@ class _RootShellState extends State<RootShell> {
       children: [
         _PaneHeader(
           title: _titleOf(_view),
-          onMenu: () => _scaffold.currentState?.openDrawer(),
           onBack: () => setState(() => _view = NavTarget.newChat),
         ),
         Expanded(child: body),
@@ -338,16 +349,14 @@ class _RootShellState extends State<RootShell> {
   }
 }
 
-/// Header layar non-chat: hamburger, tombol kembali, judul.
+/// Header layar non-chat: tombol kembali + judul (menu sudah ada di rail).
 class _PaneHeader extends StatelessWidget {
   const _PaneHeader({
     required this.title,
-    required this.onMenu,
     required this.onBack,
   });
 
   final String title;
-  final VoidCallback onMenu;
   final VoidCallback onBack;
 
   @override
@@ -360,14 +369,6 @@ class _PaneHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          IconButton(
-            onPressed: onMenu,
-            icon: const Icon(Icons.menu, size: 20),
-            color: Ag.dim,
-            tooltip: 'Menu',
-            splashRadius: 18,
-            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-          ),
           IconButton(
             onPressed: onBack,
             icon: const Icon(Icons.arrow_back, size: 18),

@@ -3,10 +3,23 @@
 Aplikasi Android Myosa Agent (Flutter) dengan backend FastAPI yang sudah ada di
 server ini. Dokumen ini menjelaskan instalasi, arsitektur, dan batas nyata.
 
-**Versi aplikasi saat ini: 1.4.0 (build 8)** — codename *Polish & Clarity*.
-APK rilis: `myosa-agent-1.4.0.apk` (sha256 `f7f2473fd313129d5666d2dd085699ef8b19a4e753a3fe7445b899b74feb0625`).
+**Versi aplikasi saat ini: 1.5.1 (build 9)** — codename *Navigation Rail & Markdown Fix*.
+APK rilis: `myosa-agent-1.5.1.apk` (sha256 `d2a5e2964dde2ea3d6395b84584dad043163aed550cf678ca0182aa34afc1277`).
 
-### Perubahan 1.4.0 (UI/UX)
+### Perubahan 1.5.1 (hasil audit)
+
+- **Rail navigasi baru** (`lib/nav_rail.dart`): ikon Chat / Agent / Files /
+  Terminal / Phone selalu terlihat di sisi kiri, jadi tidak perlu buka drawer
+  untuk pindah layar. Drawer tetap ada untuk riwayat, infrastruktur, konfigurasi.
+- Item *Workspace* di drawer dipindah ke rail agar tidak duplikat; header layar
+  non-chat tidak lagi menampilkan hamburger (menu ada di rail).
+- **Perbaikan markdown**: kode inline pendek (`` `server.py` ``) tidak lagi
+  dirender sebagai kartu kode penuh — hanya blok berpagar atau span multi-baris
+  yang jadi kartu. Sebelumnya list dan paragraf jadi berantakan.
+- Tes baru `test/ui_v151_audit_test.dart`: rail (5 destinasi, tap, tanpa overflow),
+  pemisahan kode inline vs blok, dan drawer tanpa duplikasi Workspace.
+
+### Perubahan 1.4.0
 
 - Token desain terpusat di `lib/design_tokens.dart` (jarak, radius, durasi, bayangan tipis).
 - Komponen baru di `theme.dart`: `StatusPill`, `MyosaAvatar`, `SuggestionCard`,
