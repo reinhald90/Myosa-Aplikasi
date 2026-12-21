@@ -9,6 +9,9 @@ import 'attachment_model.dart';
 import 'attachment_view.dart';
 import 'artifacts_v400.dart';
 import 'chat_controller.dart';
+import 'chat_mode.dart';
+import 'chat_native.dart';
+import 'chat_rich.dart';
 import 'projects_v400.dart';
 import 'voice_v400.dart';
 import 'slash_commands.dart';
@@ -56,6 +59,11 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final _input = TextEditingController();
   List<SlashCommand> _slashSaran = const [];
+
+  void _onModeChanged() {
+    if (mounted) setState(() {});
+  }
+
   final _scroll = ScrollController();
   bool _autoScroll = true;
   bool _showJump = false;
@@ -65,6 +73,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    ChatModeStore.instance.addListener(_onModeChanged);
     widget.controller.addListener(_onState);
     _scroll.addListener(_onScroll);
     _loadTitle();
@@ -72,6 +81,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    ChatModeStore.instance.removeListener(_onModeChanged);
     _islandTimer?.cancel();
     widget.controller.removeListener(_onState);
     _scroll.removeListener(_onScroll);
@@ -407,6 +417,54 @@ class _ChatScreenState extends State<ChatScreen> {
     _snack('Transkrip Markdown disalin (${md.length} karakter)');
   }
 
+  /// Pilih mode tampilan percakapan (Native / Rich / Auto) — langsung berlaku
+  /// untuk semua percakapan tanpa restart.
+  Future<void> _pilihModeTampilan() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Ag.bgRaised,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (sheetCtx) => SafeArea(
+        child: AnimatedBuilder(
+          animation: ChatModeStore.instance,
+          builder: (_, __) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 14, 16, 6),
+                child: Row(children: [
+                  Icon(Icons.chat_bubble_outline, size: 18, color: Ag.violet),
+                  SizedBox(width: 8),
+                  Text('Mode tampilan percakapan',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                ]),
+              ),
+              for (final m in ChatMode.values)
+                ListTile(
+                  key: ValueKey('mode-${m.key}'),
+                  leading: Icon(
+                      ChatModeStore.instance.mode == m
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked,
+                      size: 20,
+                      color: ChatModeStore.instance.mode == m ? Ag.violet : Ag.dimmer),
+                  title: Text(m.label, style: const TextStyle(fontSize: 13)),
+                  subtitle: Text(m.desc,
+                      style: const TextStyle(fontSize: 11, color: Ag.dimmer)),
+                  onTap: () async {
+                    await ChatModeStore.instance.set(m);
+                    if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                  },
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _bukaCanvas() async {
     final arts = <Artifact>[];
     for (final b in widget.controller.bubbles) {
@@ -566,6 +624,11 @@ class _ChatScreenState extends State<ChatScreen> {
           icon: Icons.hub_outlined,
           group: 'Integrasi'),
       PaletteAction(
+          id: 'chatmode',
+          title: 'Mode tampilan (Native / Rich / Auto)',
+          icon: Icons.chat_bubble_outline,
+          group: 'Tampilan'),
+      PaletteAction(
           id: 'project',
           title: 'Masukkan percakapan ke Project',
           icon: Icons.folder_outlined,
@@ -584,6 +647,8 @@ class _ChatScreenState extends State<ChatScreen> {
         await _openPrompts();
       case 'export':
         await _exportChat();
+      case 'chatmode':
+        await _pilihModeTampilan();
       case 'project':
         await showAssignProjectSheet(context, Api.instance.cfg.sessionId, () {
           _snack('Project diperbarui');
@@ -780,6 +845,7 @@ class _ChatScreenState extends State<ChatScreen> {
         key: ValueKey('msg-$i-${b.kind.name}'),
         bubble: b,
         controller: widget.controller,
+        mode: ChatModeStore.instance.mode,
         isLastAgent: i == lastAgentIdx,
         onRegenerate: i == lastAgentIdx ? _regenerate : null,
         onRetrySend: b.kind == BubbleKind.user ? () => _retrySend(b) : null,
@@ -1195,6 +1261,7 @@ class _MessageRow extends StatelessWidget {
     super.key,
     required this.bubble,
     required this.controller,
+    this.mode = ChatMode.auto,
     this.isLastAgent = false,
     this.onRegenerate,
     this.onRetrySend,
@@ -1202,6 +1269,7 @@ class _MessageRow extends StatelessWidget {
 
   final Bubble bubble;
   final ChatController controller;
+  final ChatMode mode;
 
   /// Jawaban agent terakhir (boleh diregenerasi).
   final bool isLastAgent;
@@ -1221,8 +1289,76 @@ class _MessageRow extends StatelessWidget {
     return parts.join(' · ');
   }
 
+  /// Mode efektif untuk pesan ini (Auto Mode memilih per pesan).
+  ChatMode get _effectiveMode {
+    if (mode != ChatMode.auto) return mode;
+    final rich = autoWantsRich(
+      kind: bubble.kind.name,
+      text: bubble.kind == BubbleKind.tool ? bubble.output : bubble.text,
+      hasAttachments: bubble.attachments.isNotEmpty,
+      hasApproval: bubble.kind == BubbleKind.approval,
+      hasDiff: bubble.diffPreview.isNotEmpty,
+      isError: bubble.kind == BubbleKind.error,
+    );
+    return rich ? ChatMode.rich : ChatMode.native;
+  }
+
+  /// Renderer netral: Native Chat, Rich Chat, atau Auto (resolver).
+  /// Data bubble tidak berubah — hanya presentasinya yang berbeda.
+  Widget _renderByMode(BuildContext context) {
+    final eff = _effectiveMode;
+    final nav = Navigator.of(context);
+    final thinking = bubble.thinking.trim().isEmpty
+        ? null
+        : Padding(
+            padding: EdgeInsets.only(bottom: bubble.text.isEmpty ? 0 : 8),
+            child: _ThinkingPanel(
+              text: bubble.thinking,
+              active: bubble.text.isEmpty && bubble.pending,
+              seconds: bubble.thinkingSeconds,
+            ),
+          );
+    final actions = bubble.kind == BubbleKind.agent &&
+            !bubble.pending &&
+            bubble.text.isNotEmpty
+        ? _MsgActions(
+            text: bubble.text,
+            showRegenerate: isLastAgent && onRegenerate != null,
+            onRegenerate: onRegenerate,
+          )
+        : null;
+    if (eff == ChatMode.native) {
+      return NativeChatRenderer(
+        bubble: bubble,
+        isLastAgent: isLastAgent,
+        onRegenerate: onRegenerate,
+        summary: isLastAgent ? _summary : '',
+        thinkingWidget: thinking,
+        actions: actions,
+        onOpenArtifact: (a) => nav.push(
+            MaterialPageRoute(builder: (_) => CanvasScreen(artifact: a))),
+      );
+    }
+    return RichChatRenderer(
+      bubble: bubble,
+      thinkingWidget: thinking,
+      actions: actions,
+      summary: isLastAgent ? _summary : '',
+      onApproval: (id, allow, {bool always = false}) =>
+          controller.approve(id, allow, always: always),
+      onOpenArtifact: (a) => nav.push(
+          MaterialPageRoute(builder: (_) => CanvasScreen(artifact: a))),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    // Mode Native/Rich: pesan agent & tool dirender oleh renderer mode.
+    // (Balon user tetap sama di semua mode.)
+    if (bubble.kind != BubbleKind.user) {
+      if (bubble.kind == BubbleKind.agent) return _agentBlockByMode(context);
+      if (bubble.kind == BubbleKind.tool) return _renderByMode(context);
+    }
     switch (bubble.kind) {
       case BubbleKind.user:
         return _userBubble();
@@ -1420,6 +1556,42 @@ class _MessageRow extends StatelessWidget {
   }
 
   // ----------------------------------------------------------------- agent
+  /// Agent block yang mengikuti mode tampilan aktif (Native/Rich/Auto).
+  Widget _agentBlockByMode(BuildContext context) {
+    final hasThinking = bubble.thinking.trim().isNotEmpty;
+    final empty =
+        bubble.text.isEmpty && bubble.attachments.isEmpty && !hasThinking;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 26,
+            height: 26,
+            margin: const EdgeInsets.only(top: 1, right: 10),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Ag.panel,
+              shape: BoxShape.circle,
+              border: Border.all(color: Ag.line),
+            ),
+            child: Image.asset('assets/img/myosa_logo.png',
+                width: 15, filterQuality: FilterQuality.medium),
+          ),
+          Expanded(
+            child: empty
+                ? const Padding(
+                    padding: EdgeInsets.only(top: 3),
+                    child: _ThinkingDots(),
+                  )
+                : _renderByMode(context),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _agentBlock(BuildContext context) {
     final nav = Navigator.of(context);
     final hasThinking = bubble.thinking.trim().isNotEmpty;

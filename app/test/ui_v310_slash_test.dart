@@ -11,10 +11,10 @@ Widget _wrap(Widget child) => MaterialApp(
 
 void main() {
   group('v3.1.0 perintah garis miring (/slash)', () {
-    test('versi aplikasi 4.0.0 build 23', () {
-      expect(AppVersion.name, '4.0.0');
-      expect(AppVersion.build, 23);
-      expect(AppVersion.label, '4.0.0 (23)');
+    test('versi aplikasi 5.0.0 build 24', () {
+      expect(AppVersion.name, '5.0.0');
+      expect(AppVersion.build, 24);
+      expect(AppVersion.label, '5.0.0 (24)');
     });
 
     test('daftar perintah punya inti seperti Claude/ChatGPT', () {
