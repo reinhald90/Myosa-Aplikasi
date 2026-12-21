@@ -25,6 +25,34 @@ class ChatController extends ChangeNotifier {
   /// Event lampiran terakhir dari server (dipakai UI untuk notifikasi).
   Map<String, dynamic>? lastAttachmentEvent;
 
+  /// True selama perangkat (tab HP) melaporkan kendali aktif.
+  ///
+  /// Diisi oleh RootShell dari DeviceService.controlling sehingga Dynamic
+  /// Island tetap tampil walau bubble tool phone belum datang dari server.
+  bool phoneControl = false;
+
+  /// Aksi terakhir yang dilaporkan perangkat (mis. "tap 540,1200").
+  String phoneAction = '';
+
+  /// Riwayat aksi dari perangkat (terbaru dulu).
+  final List<String> phoneHistory = [];
+
+  /// Dipanggil RootShell saat DeviceService melaporkan status baru.
+  void setPhoneControl(bool active, {String action = ''}) {
+    final changed = phoneControl != active ||
+        (action.isNotEmpty && action != phoneAction);
+    phoneControl = active;
+    if (action.isNotEmpty) {
+      phoneAction = action;
+      if (!phoneHistory.contains(action)) {
+        phoneHistory.insert(0, action);
+        if (phoneHistory.length > 4) phoneHistory.removeLast();
+      }
+    }
+    if (!active) phoneAction = '';
+    if (changed) notifyListeners();
+  }
+
   /// Antrean kirim yang sedang mengunggah lampiran (bisa dibatalkan).
   Bubble? uploading;
   bool _cancelUpload = false;

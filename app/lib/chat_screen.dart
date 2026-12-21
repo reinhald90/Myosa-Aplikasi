@@ -208,10 +208,43 @@ class _ChatScreenState extends State<ChatScreen> {
     return out;
   }
 
+  /// True selama Myosa masih mengendalikan HP.
+  ///
+  /// Bukan hanya saat bubble `phone` berstatus pending: agent bisa berpikir
+  /// beberapa detik di antara aksi. Island bertahan sampai tidak ada aksi
+  /// phone selama [_phoneIdle] (atau sampai giliran selesai).
   bool get _phoneActive {
+    if (widget.controller.phoneControl) return true;
     final b = _lastPhone;
-    return b != null && b.pending;
+    if (b == null) return false;
+    if (b.pending) return true;
+    final ts = b.ts;
+    if (ts == null) return false;
+    final umur = DateTime.now().difference(ts).inSeconds;
+    return umur <= _phoneIdle;
   }
+
+  /// Aksi terakhir: dari perangkat (jika ada) lalu dari bubble tool.
+  String get _phoneActionText {
+    final act = widget.controller.phoneAction;
+    if (act.isNotEmpty) return act;
+    return _lastPhone?.argsPreview ?? '';
+  }
+
+  /// Riwayat aksi: gabungan dari perangkat dan bubble, maks 4.
+  List<String> get _phoneHistoryAll {
+    final out = <String>[];
+    for (final h in widget.controller.phoneHistory) {
+      if (h.isNotEmpty && !out.contains(h)) out.add(h);
+    }
+    for (final h in _phoneHistory) {
+      if (h.isNotEmpty && !out.contains(h)) out.add(h);
+    }
+    return out.take(4).toList();
+  }
+
+  /// Lama island bertahan setelah aksi phone terakhir (detik).
+  static const int _phoneIdle = 45;
 
   // ---------------------------------------------------------------- pencarian
   /// Pencarian di dalam percakapan: filter bubble + sorot kemunculan.
@@ -457,9 +490,9 @@ class _ChatScreenState extends State<ChatScreen> {
           ControlIsland(
             active: _phoneActive,
             busy: c.busy,
-            action: _lastPhone?.argsPreview ?? '',
+            action: _phoneActionText,
             startedAt: _phoneActive ? (_lastPhone?.ts ?? DateTime.now()) : null,
-            history: _phoneHistory,
+            history: _phoneHistoryAll,
           ),
           Expanded(
             child: Stack(

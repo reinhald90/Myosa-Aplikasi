@@ -452,6 +452,29 @@ class MainActivity : FlutterActivity() {
                 "key" -> ok(result, svc.globalAction(args["key"] as? String ?: "back"))
                 "notifications" -> result.success(mapOf("ok" to true,
                     "result" to notificationsSummary(args["text"] as? String ?: "")))
+                "open_app" -> {
+                    // Buka aplikasi dari aksi aksesibilitas (agent: action='open_app').
+                    val pkg = (args["package"] as? String)?.trim().orEmpty()
+                    if (pkg.isEmpty()) {
+                        result.success(mapOf("ok" to false, "error" to "package kosong"))
+                    } else {
+                        try {
+                            MyosaAccessibilityService.overlay?.notifyAction("buka $pkg")
+                            val intent = packageManager.getLaunchIntentForPackage(pkg)
+                            if (intent == null) {
+                                result.success(mapOf("ok" to false,
+                                    "error" to "aplikasi tidak ditemukan: $pkg"))
+                            } else {
+                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                startActivity(intent)
+                                result.success(mapOf("ok" to true, "result" to "membuka $pkg"))
+                            }
+                        } catch (e: Exception) {
+                            result.success(mapOf("ok" to false,
+                                "error" to "${e.javaClass.simpleName}: ${e.message}"))
+                        }
+                    }
+                }
                 else -> result.success(mapOf("ok" to false, "error" to "aksi tidak dikenal: $action"))
             }
         } catch (e: Exception) {

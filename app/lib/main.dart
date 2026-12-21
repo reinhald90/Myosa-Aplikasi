@@ -137,6 +137,7 @@ class _RootShellState extends State<RootShell> {
 
       _device.refreshStatus();
       _device.connect();
+      _device.addListener(_onDevice);
       _chat.addListener(_onChat);
 
       FailoverManager.instance.canSwitch = _canSwitchBackend;
@@ -156,6 +157,14 @@ class _RootShellState extends State<RootShell> {
         if (deep != null) _view = deep;
       });
     }
+  }
+
+  /// Teruskan status kendali HP dari DeviceService ke chat (Dynamic Island).
+  void _onDevice() {
+    if (!mounted) return;
+    final act = _device.log.isNotEmpty ? _device.log.last : '';
+    _chat.setPhoneControl(_device.controlling, action: act);
+    setState(() {});
   }
 
   void _onChat() {
@@ -184,6 +193,7 @@ class _RootShellState extends State<RootShell> {
 
   @override
   void dispose() {
+    _device.removeListener(_onDevice);
     _chat.removeListener(_onChat);
     _chat.dispose();
     _device.dispose();
@@ -293,20 +303,42 @@ class _RootShellState extends State<RootShell> {
         currentTitle: _sessionTitle,
         activeTarget: _view,
       ),
-      body: SafeArea(
-        bottom: false,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            IconRail(
-              active: _view,
-              online: _chat.state == ConnState.online,
-              onTap: (t) => setState(() => _view = t),
-              onOpenDrawer: () => _scaffold.currentState?.openDrawer(),
+      body: LayoutBuilder(
+        builder: (context, c) {
+          final lebar = c.maxWidth >= 700;
+          final isi = isChat ? _chatView() : _paneView();
+          if (lebar) {
+            // Layar lebar: rail di kiri.
+            return SafeArea(
+              bottom: false,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  IconRail(
+                    active: _view,
+                    online: _chat.state == ConnState.online,
+                    onTap: (t) => setState(() => _view = t),
+                    onOpenDrawer: () => _scaffold.currentState?.openDrawer(),
+                  ),
+                  Expanded(child: isi),
+                ],
+              ),
+            );
+          }
+          // Ponsel: chat mendapat seluruh lebar, navigasi di bawah.
+          return SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                Expanded(child: isi),
+                AppBottomNav(
+                  active: _view,
+                  onTap: (t) => setState(() => _view = t),
+                ),
+              ],
             ),
-            Expanded(child: isChat ? _chatView() : _paneView()),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

@@ -14,7 +14,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * MyosaControlOverlay — penanda kecil di layar HP saat Myosa mengendalikan layar.
+ * MyosaControlOverlay — penanda di layar HP saat Myosa mengendalikan layar.
  *
  * Kenapa lewat layanan aksesibilitas:
  *  - Tipe jendela TYPE_ACCESSIBILITY_OVERLAY hanya boleh dipakai layanan
@@ -23,22 +23,26 @@ import android.widget.TextView
  *  - Overlay tidak fokus dan tidak bisa disentuh: tidak menghalangi tap user.
  *
  * Status yang ditampilkan jujur:
- *  - "mengontrol · <aksi>"   selama agent menjalankan aksi.
- *  - otomatis hilang kalau tidak ada aksi baru selama HIDE_AFTER_MS, jadi
- *    user tahu kapan kendali sudah berhenti.
+ *  - "Myosa mengendalikan · <aksi>" selama agent menjalankan aksi.
+ *  - Tetap tampil selama kendali berlangsung (tidak hilang saat agent berpikir).
+ *  - Hilang otomatis bila tidak ada aktivitas selama HIDE_AFTER_MS, atau
+ *    segera lewat hide() ketika kendali berakhir.
  */
 class MyosaControlOverlay(private val ctx: Context) {
 
     companion object {
-        const val HIDE_AFTER_MS = 8000L
+        /** Overlay bertahan 45 detik setelah aksi terakhir (agent bisa berpikir lama). */
+        const val HIDE_AFTER_MS = 45000L
         private const val BG = 0xF01C1D20.toInt()
         private const val ACCENT = 0xFF7C6CF0.toInt()
         private const val TEXT = 0xFFE4E4E6.toInt()
+        private const val TEXT_DIM = 0xFF9BA0A8.toInt()
     }
 
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var view: View? = null
     private var label: TextView? = null
+    private var subLabel: TextView? = null
     private val handler = Handler(Looper.getMainLooper())
     private var pulse = 0
 
@@ -53,6 +57,16 @@ class MyosaControlOverlay(private val ctx: Context) {
 
     @Volatile
     var lastAction: String = ""
+        private set
+
+    /** Jumlah aksi sejak kendali dimulai (untuk rincian). */
+    @Volatile
+    var actionCount: Int = 0
+        private set
+
+    /** Waktu mulai kendali (ms). */
+    @Volatile
+    var startedAt: Long = 0
         private set
 
     private val hideRunnable = Runnable {
@@ -71,17 +85,32 @@ class MyosaControlOverlay(private val ctx: Context) {
     private fun buildText(): String {
         val dots = ".".repeat(pulse + 1)
         val act = lastAction.ifEmpty { "menyiapkan" }
-        return "Myosa mengontrol · $act$dots"
+        return "Myosa mengendalikan · $act$dots"
     }
 
-    /** Tampilkan/refresh indikator untuk satu aksi agent. */
-    fun notifyAction(action: String) {
+    private fun buildSubText(): String {
+        if (startedAt <= 0L) return ""
+        val sec = ((System.currentTimeMillis() - startedAt) / 1000).coerceAtLeast(0)
+        val waktu = if (sec < 60) "${sec}s" else "${sec / 60}m ${sec % 60}s"
+        return "$actionCount aksi · $waktu"
+    }
+
+    /**
+     * Tampilkan/refresh indikator untuk satu aksi agent.
+     *
+     * @param action label singkat, mis. "tap 540,1200" atau "lihat layar"
+     * @param reset  true bila kendali dimulai ulang (hitung waktu dari awal)
+     */
+    fun notifyAction(action: String, reset: Boolean = false) {
         lastAction = action
         lastActionAt = System.currentTimeMillis()
+        if (reset || startedAt == 0L) startedAt = lastActionAt
+        actionCount += 1
         post {
             active = true
             if (view == null) addView()
             label?.text = buildText()
+            subLabel?.text = buildSubText()
             handler.removeCallbacks(hideRunnable)
             handler.postDelayed(hideRunnable, HIDE_AFTER_MS)
             handler.removeCallbacks(pulseRunnable)
@@ -93,6 +122,8 @@ class MyosaControlOverlay(private val ctx: Context) {
     fun hide() {
         post {
             active = false
+            startedAt = 0L
+            actionCount = 0
             handler.removeCallbacks(hideRunnable)
             handler.removeCallbacks(pulseRunnable)
             removeView()
@@ -104,31 +135,51 @@ class MyosaControlOverlay(private val ctx: Context) {
     }
 
     private fun addView() {
-        val row = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(6), dp(12), dp(6))
+        val col = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(9), dp(14), dp(9))
             background = GradientDrawable().apply {
-                cornerRadius = dp(20).toFloat()
                 setColor(BG)
+                cornerRadius = dp(26).toFloat()
                 setStroke(dp(1), ACCENT)
             }
         }
-        // Logo resmi aplikasi (ikon peluncur) sebagai penanda kecil.
-        val icon = android.widget.ImageView(ctx).apply {
-            setImageResource(R.mipmap.ic_launcher)
-            layoutParams = LinearLayout.LayoutParams(dp(16), dp(16))
+
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
+
+        val dot = View(ctx).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(ACCENT)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply {
+                marginEnd = dp(8)
+            }
+        }
+
         label = TextView(ctx).apply {
             text = buildText()
             setTextColor(TEXT)
-            textSize = 11f
-            typeface = Typeface.DEFAULT
-            setPadding(dp(7), 0, 0, 0)
+            textSize = 12f
+            setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD))
             maxLines = 1
         }
-        row.addView(icon)
+
+        subLabel = TextView(ctx).apply {
+            text = buildSubText()
+            setTextColor(TEXT_DIM)
+            textSize = 10f
+            setTypeface(Typeface.MONOSPACE)
+            maxLines = 1
+        }
+
+        row.addView(dot)
         row.addView(label)
+        col.addView(row)
+        col.addView(subLabel)
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -137,17 +188,18 @@ class MyosaControlOverlay(private val ctx: Context) {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
+            PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(28)
+            y = dp(52)
         }
+
         try {
-            wm.addView(row, lp)
-            view = row
-        } catch (e: Exception) {
+            wm.addView(col, lp)
+            view = col
+        } catch (_: Exception) {
+            // izin overlay tidak tersedia: biarkan tanpa penanda
             view = null
-            active = false
         }
     }
 
@@ -159,8 +211,8 @@ class MyosaControlOverlay(private val ctx: Context) {
         }
         view = null
         label = null
+        subLabel = null
     }
 
-    private fun dp(v: Int): Int =
-        (v * ctx.resources.displayMetrics.density).toInt()
+    private fun dp(v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
 }

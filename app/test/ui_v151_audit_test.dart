@@ -24,8 +24,9 @@ void main() {
       )));
       await t.pump(const Duration(milliseconds: 30));
 
-      for (final label in ['Chat', 'Agent', 'Files', 'Term', 'Phone']) {
-        expect(find.text(label), findsOneWidget, reason: 'rail harus punya $label');
+      // Rail kini memuat 4 tujuan utama + 6 tujuan lain (Terminal, VPS, ...).
+      for (final label in ['Chat', 'Agent', 'Files', 'Phone', 'Terminal']) {
+        expect(find.text(label), findsWidgets, reason: 'rail harus punya $label');
       }
       expect(find.byIcon(Icons.menu), findsOneWidget);
 

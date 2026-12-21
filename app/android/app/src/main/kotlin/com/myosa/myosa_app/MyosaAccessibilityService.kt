@@ -61,6 +61,7 @@ class MyosaAccessibilityService : AccessibilityService() {
 
     /** Pohon UI ringkas: teks, id, kelas, koordinat layar, dan apakah bisa diklik. */
     fun dumpUi(): String {
+        mark("lihat layar")
         val root = rootInActiveWindow ?: return "ERROR: tidak ada jendela aktif"
         val sb = StringBuilder()
         val pkg = root.packageName?.toString() ?: "?"
@@ -107,6 +108,7 @@ class MyosaAccessibilityService : AccessibilityService() {
 
     /** Cari node berdasarkan teks/desc, kembalikan JSON berisi koordinat tengah. */
     fun findNodes(needle: String): String {
+        mark("cari \"$needle\"")
         val root = rootInActiveWindow ?: return "ERROR: tidak ada jendela aktif"
         val hits = JSONArray()
         val counter = intArrayOf(0)
