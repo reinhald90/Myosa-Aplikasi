@@ -67,6 +67,48 @@ class ChatController extends ChangeNotifier {
   StreamSubscription? _sub;
   Timer? _retry;
 
+  /// Bubble agent yang sedang menampung aliran "berpikir" (reasoning_content).
+  Bubble? _thinkingBubble;
+  DateTime? _thinkingStart;
+
+  /// Tambahkan potongan teks berpikir ke bubble agent yang sedang aktif.
+  /// Kalau belum ada (atau jawaban sudah mulai), buat bubble agent baru
+  /// dengan teks kosong + thinking terisi — UI menampilkannya sebagai panel
+  /// "Thinking" ala Claude/DeepSeek.
+  void _addThinking(String chunk) {
+    final b = _thinkingBubble;
+    if (b != null && bubbles.isNotEmpty && identical(bubbles.last, b)) {
+      b.thinking += chunk;
+      b.thinkingSeconds =
+          DateTime.now().difference(_thinkingStart ?? DateTime.now()).inSeconds;
+      notifyListeners();
+      return;
+    }
+    _thinkingStart = DateTime.now();
+    final nb = Bubble(
+      kind: BubbleKind.agent,
+      text: '',
+      thinking: chunk,
+      ts: DateTime.now(),
+      pending: true,
+    );
+    _thinkingBubble = nb;
+    bubbles.add(nb);
+    notifyListeners();
+  }
+
+  /// Tandai proses berpikir selesai (dipanggil saat delta jawaban / tool / done).
+  void _endThinking() {
+    final b = _thinkingBubble;
+    if (b == null) return;
+    if (_thinkingStart != null) {
+      final secs = DateTime.now().difference(_thinkingStart!).inSeconds;
+      b.thinkingSeconds = secs < 1 ? 1 : secs;
+    }
+    _thinkingBubble = null;
+    _thinkingStart = null;
+  }
+
   void _add(Bubble b) {
     bubbles.add(b);
     notifyListeners();
@@ -94,6 +136,10 @@ class ChatController extends ChangeNotifier {
     }
   }
 
+  /// Hook uji: masukkan satu event JSON dari WebSocket tanpa koneksi nyata.
+  @visibleForTesting
+  void debugHandle(String rawJson) => _onData(rawJson);
+
   void _onData(dynamic raw) {
     if (raw is! String) return;
     Map<String, dynamic> data;
@@ -117,7 +163,17 @@ class ChatController extends ChangeNotifier {
       case 'delta':
         busy = true;
         final t = data['text'] as String? ?? '';
-        if (bubbles.isNotEmpty &&
+        _endThinking();
+        // kalau model sudah mengirim panel thinking, delta jawaban menyambung
+        // ke bubble yang sama (seperti Claude/DeepSeek: Thinking lalu jawaban)
+        final tb = bubbles.isNotEmpty && bubbles.last.kind == BubbleKind.agent
+            ? bubbles.last
+            : null;
+        if (tb != null && tb.thinking.isNotEmpty && tb.text.isEmpty) {
+          // jawaban mengalir ke bubble yang sama dengan panel thinking
+          tb.text += t;
+          tb.pending = false;
+        } else if (bubbles.isNotEmpty &&
             bubbles.last.kind == BubbleKind.agent &&
             !bubbles.last.pending) {
           bubbles.last.text += t;
@@ -127,8 +183,13 @@ class ChatController extends ChangeNotifier {
         notifyListeners();
         break;
       case 'thinking':
+        busy = true;
+        final th = data['text'] as String? ?? '';
+        if (th.isEmpty) break;
+        _addThinking(th);
         break;
       case 'tool_call':
+        _endThinking();
         if ((data['name'] ?? '') == 'phone') {
           NotifService.instance.controlActive(
               (data['args']?['action'] ?? '').toString());
@@ -144,6 +205,7 @@ class ChatController extends ChangeNotifier {
         ));
         break;
       case 'approval_request':
+        _endThinking();
         NotifService.instance.approvalNeeded(
             (data['name'] ?? data['tool'] ?? '').toString());
         busy = true;
@@ -174,6 +236,7 @@ class ChatController extends ChangeNotifier {
         notifyListeners();
         break;
       case 'done':
+        _endThinking();
         busy = false;
         steps = (data['steps'] as num?)?.toInt() ?? 0;
         elapsed = (data['elapsed'] as num?)?.toDouble() ?? 0;
@@ -193,6 +256,7 @@ class ChatController extends ChangeNotifier {
         notifyListeners();
         break;
       case 'error':
+        _endThinking();
         busy = false;
         _add(Bubble(kind: BubbleKind.error, text: data['message'] as String? ?? 'error'));
         break;
@@ -403,6 +467,8 @@ class ChatController extends ChangeNotifier {
   /// Kosongkan tampilan lalu minta backend membuang konteks sesi lama.
   Future<void> reset() async {
     bubbles.clear();
+    _thinkingBubble = null;
+    _thinkingStart = null;
     busy = false;
     notifyListeners();
     try {
@@ -413,6 +479,8 @@ class ChatController extends ChangeNotifier {
   /// Tampilkan riwayat percakapan yang dibuka ulang.
   void loadHistory(List<ChatMessage> msgs) {
     bubbles.clear();
+    _thinkingBubble = null;
+    _thinkingStart = null;
     for (final m in msgs) {
       final atts = m.attachments
           .map((j) => Attachment.fromJson(j))

@@ -17,6 +17,8 @@ class Bubble {
     this.ok = true,
     this.ts,
     this.attachments = const [],
+    this.thinking = '',
+    this.thinkingSeconds = 0,
   });
 
   final BubbleKind kind;
@@ -33,6 +35,13 @@ class Bubble {
 
   /// Gambar/berkas yang menempel pada pesan ini (user atau agent).
   final List<Attachment> attachments;
+
+  /// Isi "berpikir" (reasoning_content) yang dikirim backend saat stream,
+  /// ditampilkan seperti panel Thinking di Claude / DeepSeek.
+  String thinking;
+
+  /// Lama proses berpikir (detik) — diisi controller saat thinking selesai.
+  int thinkingSeconds;
 
   String get argsPreview {
     if (args.isEmpty) return '';

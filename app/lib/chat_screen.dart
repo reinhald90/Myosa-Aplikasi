@@ -1300,7 +1300,9 @@ class _MessageRow extends StatelessWidget {
 
   // ----------------------------------------------------------------- agent
   Widget _agentBlock() {
-    final empty = bubble.text.isEmpty && bubble.attachments.isEmpty;
+    final hasThinking = bubble.thinking.trim().isNotEmpty;
+    final empty =
+        bubble.text.isEmpty && bubble.attachments.isEmpty && !hasThinking;
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
       child: Row(
@@ -1331,6 +1333,15 @@ class _MessageRow extends StatelessWidget {
                     child: _ThinkingDots(),
                   )
                 else ...[
+                  if (hasThinking)
+                    Padding(
+                      padding: EdgeInsets.only(bottom: bubble.text.isEmpty ? 0 : 8),
+                      child: _ThinkingPanel(
+                        text: bubble.thinking,
+                        active: bubble.text.isEmpty && bubble.pending,
+                        seconds: bubble.thinkingSeconds,
+                      ),
+                    ),
                   if (bubble.attachments.isNotEmpty)
                     AttachmentStrip(items: bubble.attachments),
                   if (bubble.text.isNotEmpty) MarkdownView(bubble.text),
@@ -1362,6 +1373,165 @@ class _MessageRow extends StatelessWidget {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Panel "berpikir" ala Claude / DeepSeek: header bisa dibuka-tutup,
+/// menampilkan teks reasoning yang mengalir + lama berpikir saat selesai.
+class _ThinkingPanel extends StatefulWidget {
+  const _ThinkingPanel({
+    required this.text,
+    required this.active,
+    this.seconds = 0,
+  });
+
+  final String text;
+
+  /// True selama model masih mengalirkan teks berpikir.
+  final bool active;
+  final int seconds;
+
+  @override
+  State<_ThinkingPanel> createState() => _ThinkingPanelState();
+}
+
+class _ThinkingPanelState extends State<_ThinkingPanel>
+    with SingleTickerProviderStateMixin {
+  bool _open = true;
+  bool _touched = false;
+  final _scroll = ScrollController();
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1100));
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _c.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ThinkingPanel old) {
+    super.didUpdateWidget(old);
+    if (widget.active && !_c.isAnimating) {
+      _c.repeat();
+    } else if (!widget.active && _c.isAnimating) {
+      _c.stop();
+      _c.value = 0;
+    }
+    if (!_touched && old.active && !widget.active) {
+      // selesai berpikir: otomatis menutup agar jawaban jadi fokus
+      _open = false;
+    }
+    if (widget.active) _autoScroll();
+  }
+
+  void _autoScroll() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  String get _label {
+    if (widget.active) return 'Sedang berpikir…';
+    final s = widget.seconds;
+    if (s > 0) {
+      return s < 60 ? 'Berpikir selama $s dtk' : 'Berpikir selama ${(s / 60).floor()} mnt';
+    }
+    return 'Pikiran';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = widget.active;
+    return Container(
+      key: const ValueKey('thinking-panel'),
+      decoration: BoxDecoration(
+        color: Ag.panel,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+            color: active ? Ag.violet.withOpacity(.35) : Ag.line, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            key: const ValueKey('thinking-header'),
+            borderRadius: BorderRadius.circular(14),
+            onTap: () {
+              setState(() {
+                _touched = true;
+                _open = !_open;
+              });
+            },
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(11, 9, 9, 9),
+              child: Row(
+                children: [
+                  AnimatedBuilder(
+                    animation: _c,
+                    builder: (_, __) => Icon(
+                      active ? Icons.psychology_outlined : Icons.psychology,
+                      size: 16,
+                      color: active
+                          ? Ag.violet.withOpacity(.55 + .45 * _c.value)
+                          : Ag.dimmer,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: active ? Ag.violet : Ag.dim,
+                      ),
+                    ),
+                  ),
+                  if (active)
+                    const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 1.6, color: Ag.violet),
+                    ),
+                  const SizedBox(width: 6),
+                  Icon(_open ? Icons.expand_less : Icons.expand_more,
+                      size: 17, color: Ag.dimmer),
+                ],
+              ),
+            ),
+          ),
+          if (_open)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 180),
+              child: SingleChildScrollView(
+                controller: _scroll,
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 11),
+                child: Text(
+                  widget.text.trim(),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    height: 1.55,
+                    color: Ag.dim,
+                    fontStyle: FontStyle.italic,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
