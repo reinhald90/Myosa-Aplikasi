@@ -7,7 +7,16 @@ import 'api.dart';
 import 'attachment_model.dart';
 import 'attachment_view.dart';
 import 'chat_controller.dart';
+import 'chat_search_bar.dart';
+import 'command_card.dart';
 import 'composer_attachments.dart';
+import 'control_island.dart';
+import 'design_tokens.dart';
+import 'display_prefs.dart';
+import 'export_chat.dart';
+import 'model_picker.dart';
+import 'prompt_library.dart';
+import 'prompt_sheet.dart';
 import 'markdown_view.dart';
 import 'models.dart';
 import 'myosa_android_bridge.dart';
@@ -172,6 +181,230 @@ class _ChatScreenState extends State<ChatScreen> {
     if (mounted && shot == null) _snack(flow.error.isEmpty ? 'Screenshot gagal' : flow.error);
   }
 
+  /// Bubble tool phone terakhir — sumber data Dynamic Island.
+  Bubble? get _lastPhone {
+    final list = widget.controller.bubbles;
+    for (var i = list.length - 1; i >= 0; i--) {
+      final b = list[i];
+      if (b.kind == BubbleKind.tool && b.tool == 'phone') return b;
+    }
+    return null;
+  }
+
+  bool get _phoneActive {
+    final b = _lastPhone;
+    return b != null && b.pending;
+  }
+
+  // ---------------------------------------------------------------- pencarian
+  /// Pencarian di dalam percakapan: filter bubble + sorot kemunculan.
+  bool _searchOn = false;
+  final _searchCtl = TextEditingController();
+  String _query = '';
+  int _hitIndex = 0;
+
+  List<Bubble> _filtered(List<Bubble> list) {
+    final q = _query.trim().toLowerCase();
+    if (!_searchOn || q.isEmpty) return list;
+    return list.where((b) {
+      if (b.text.toLowerCase().contains(q)) return true;
+      if (b.tool.toLowerCase().contains(q)) return true;
+      if (b.argsPreview.toLowerCase().contains(q)) return true;
+      if (b.output.toLowerCase().contains(q)) return true;
+      return false;
+    }).toList();
+  }
+
+  void _openSearch() {
+    setState(() {
+      _searchOn = true;
+      _hitIndex = 0;
+    });
+  }
+
+  void _closeSearch() {
+    setState(() {
+      _searchOn = false;
+      _query = '';
+      _hitIndex = 0;
+      _searchCtl.clear();
+    });
+  }
+
+  Future<void> _exportChat() async {
+    final md = ChatExporter.toMarkdown(
+      widget.controller.bubbles,
+      title: _title,
+      model: Api.instance.model,
+    );
+    await Clipboard.setData(ClipboardData(text: md));
+    _snack('Transkrip Markdown disalin (${md.length} karakter)');
+  }
+
+  Future<void> _pickModel() async {
+    final m = await showModelPicker(context);
+    if (!mounted || m == null) return;
+    _snack('Model: $m');
+  }
+
+  Future<void> _openPrompts() async {
+    await PromptLibrary.instance.load();
+    if (!mounted) return;
+    final pick = await showModalBottomSheet<PromptItem>(
+      context: context,
+      backgroundColor: Ag.bgRaised,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Ds.rLg)),
+      ),
+      builder: (_) => const PromptSheet(),
+    );
+    if (!mounted || pick == null) return;
+    setState(() => _input.text = pick.body);
+    _input.selection =
+        TextSelection.collapsed(offset: _input.text.length);
+  }
+
+  /// Menu aksi cepat: cari, pustaka prompt, ekspor, model, ukuran teks.
+  Future<void> _showActions() async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Ag.bgRaised,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Ds.rLg)),
+      ),
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 34,
+              height: 4,
+              margin: const EdgeInsets.only(top: 10, bottom: 6),
+              decoration: BoxDecoration(
+                color: Ag.lineHi,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            _ActionRow(
+              icon: Icons.search_rounded,
+              title: 'Cari di percakapan',
+              value: _searchOn ? 'aktif' : '',
+              id: 'search',
+            ),
+            _ActionRow(
+              icon: Icons.auto_awesome_outlined,
+              title: 'Pustaka prompt',
+              value: '${PromptLibrary.instance.items.length}',
+              id: 'prompts',
+            ),
+            const _ActionRow(
+              icon: Icons.ios_share_rounded,
+              title: 'Ekspor transkrip',
+              value: 'Markdown',
+              id: 'export',
+            ),
+            _ActionRow(
+              icon: Icons.memory_outlined,
+              title: 'Model',
+              value: Api.instance.model,
+              id: 'model',
+            ),
+            const Divider(color: Ag.line, height: 12),
+            _ActionRow(
+              icon: Icons.text_decrease_rounded,
+              title: 'Ukuran teks',
+              value: DisplayPrefs.instance.label,
+              id: 'text',
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || picked == null) return;
+    switch (picked) {
+      case 'search':
+        _openSearch();
+      case 'prompts':
+        await _openPrompts();
+      case 'export':
+        await _exportChat();
+      case 'model':
+        await _pickModel();
+      case 'text':
+        await _pickTextScale();
+    }
+  }
+
+  /// Pilih ukuran teks dari daftar.
+  Future<void> _pickTextScale() async {
+    final scope = TextScaleScope.of(context);
+    if (scope == null) return;
+    final picked = await showModalBottomSheet<double>(
+      context: context,
+      backgroundColor: Ag.bgRaised,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Ds.rLg)),
+      ),
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 14, 16, 6),
+              child: Text('Ukuran teks',
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: Ag.text)),
+            ),
+            for (final s in DisplayPrefs.scales)
+              Pressable(
+                onTap: () => Navigator.pop(context, s),
+                borderRadius: Ds.brSm,
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                  decoration: BoxDecoration(
+                    color: (DisplayPrefs.instance.scale - s).abs() < 0.01
+                        ? Ag.violet.withOpacity(.12)
+                        : Colors.transparent,
+                    borderRadius: Ds.brSm,
+                  ),
+                  child: Row(
+                    children: [
+                      Text('${(s * 100).round()}%',
+                          style: const TextStyle(
+                              fontFamily: Ag.mono,
+                              fontSize: 11.5,
+                              color: Ag.text)),
+                      const SizedBox(width: 10),
+                      Text('Aa',
+                          style: TextStyle(
+                              fontFamily: Ag.mono,
+                              fontSize: 11 * s,
+                              color: Ag.dim)),
+                      const Spacer(),
+                      if ((DisplayPrefs.instance.scale - s).abs() < 0.01)
+                        const Icon(Icons.check_rounded,
+                            size: 15, color: Ag.violet),
+                    ],
+                  ),
+                ),
+              ),
+            const SizedBox(height: 10),
+          ],
+        ),
+      ),
+    );
+    if (picked == null) return;
+    await scope.setScale(picked);
+    if (!mounted) return;
+    _snack('Ukuran teks: ${DisplayPrefs.instance.label}');
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
@@ -190,6 +423,32 @@ class _ChatScreenState extends State<ChatScreen> {
                 b.kind == BubbleKind.tool && b.pending && b.tool == 'phone'),
             onMenu: widget.onOpenDrawer,
             onNew: () => widget.onSessionChanged?.call(),
+            onMore: _showActions,
+          ),
+          if (_searchOn)
+            ChatSearchBar(
+              controller: _searchCtl,
+              hits: _filtered(bubbles).length,
+              current: _filtered(bubbles).isEmpty
+                  ? 0
+                  : (_hitIndex % _filtered(bubbles).length) + 1,
+              onChanged: (v) => setState(() {
+                _query = v;
+                _hitIndex = 0;
+              }),
+              onPrev: _query.trim().isEmpty
+                  ? null
+                  : () => setState(() => _hitIndex--),
+              onNext: _query.trim().isEmpty
+                  ? null
+                  : () => setState(() => _hitIndex++),
+              onClose: _closeSearch,
+            ),
+          ControlIsland(
+            active: _phoneActive,
+            busy: c.busy,
+            action: _lastPhone?.argsPreview ?? '',
+            startedAt: _phoneActive ? (_lastPhone?.ts ?? DateTime.now()) : null,
           ),
           Expanded(
             child: Stack(
@@ -204,9 +463,9 @@ class _ChatScreenState extends State<ChatScreen> {
                         keyboardDismissBehavior:
                             ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: const EdgeInsets.fromLTRB(14, 14, 14, 20),
-                        itemCount: bubbles.length,
+                        itemCount: _filtered(bubbles).length,
                         itemBuilder: (_, i) => _MessageRow(
-                          bubble: bubbles[i],
+                          bubble: _filtered(bubbles)[i],
                           controller: c,
                         ),
                       ),
@@ -277,6 +536,7 @@ class _Header extends StatelessWidget {
     required this.status,
     required this.onMenu,
     required this.onNew,
+    this.onMore,
     this.controlling = false,
   });
 
@@ -286,6 +546,7 @@ class _Header extends StatelessWidget {
   final String status;
   final VoidCallback onMenu;
   final VoidCallback onNew;
+  final VoidCallback? onMore;
   final bool controlling;
 
   @override
@@ -350,6 +611,15 @@ class _Header extends StatelessWidget {
             splashRadius: 18,
             constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
           ),
+          if (onMore != null)
+            IconButton(
+              onPressed: onMore,
+              icon: const Icon(Icons.more_vert_rounded, size: 18),
+              color: Ag.dim,
+              tooltip: 'Aksi lain',
+              splashRadius: 18,
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
+            ),
         ],
       ),
     );
@@ -621,7 +891,7 @@ class _MessageRow extends StatelessWidget {
         );
 
       case BubbleKind.tool:
-        return _ToolRow(bubble: bubble);
+        return CommandCard(bubble: bubble);
 
       case BubbleKind.approval:
         return _ApprovalCard(bubble: bubble, controller: controller);
@@ -1221,6 +1491,56 @@ class _BlinkingCursorState extends State<_BlinkingCursor>
         decoration: BoxDecoration(
           color: Ag.violet,
           borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Baris aksi di menu cepat header chat.
+class _ActionRow extends StatelessWidget {
+  const _ActionRow({
+    required this.icon,
+    required this.title,
+    required this.id,
+    this.value = '',
+  });
+
+  final IconData icon;
+  final String title;
+  final String value;
+  final String id;
+
+  @override
+  Widget build(BuildContext context) {
+    return Pressable(
+      onTap: () => Navigator.of(context).pop(id),
+      borderRadius: Ds.brSm,
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        child: Row(
+          children: [
+            Icon(icon, size: 17, color: Ag.dim),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Text(title,
+                  style: const TextStyle(fontSize: 12.5, color: Ag.text)),
+            ),
+            if (value.isNotEmpty)
+              Flexible(
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontFamily: Ag.mono, fontSize: 9.5, color: Ag.dimmer),
+                ),
+              ),
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right, size: 15, color: Ag.dimmer),
+          ],
         ),
       ),
     );
