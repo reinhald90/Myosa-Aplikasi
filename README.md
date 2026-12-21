@@ -33,7 +33,7 @@ Distribusi resmi APK Myosa App (Android). Ditenagai backend FastAPI dengan agent
   <img src="screenshots/07-about.png" width="190" alt="About">
   <img src="screenshots/08-phone.png" width="190" alt="Phone">
 
-<sub>Diambil dari build 1.5.1 (rail navigasi) dengan data server nyata.</sub>
+<sub>Diambil dari build 1.6.0 dengan data server nyata.</sub>
 
 </div>
 
@@ -81,12 +81,12 @@ Setiap rilis menyertakan catatan perubahan, ukuran berkas, dan sidik `sha256`.
 ## Verifikasi unduhan
 
 ```bash
-sha256sum myosa-agent-1.5.1.apk
-# d2a5e2964dde2ea3d6395b84584dad043163aed550cf678ca0182aa34afc1277
+sha256sum myosa-agent-1.6.0.apk
+# a8cbff26fdff428e091ea21348b68b78857db7cd2c029c2e85d52c761fd30fdd
 ```
 
 ```powershell
-Get-FileHash myosa-agent-1.5.1.apk -Algorithm SHA256
+Get-FileHash myosa-agent-1.6.0.apk -Algorithm SHA256
 ```
 
 ## Persyaratan <a id="persyaratan"></a>
