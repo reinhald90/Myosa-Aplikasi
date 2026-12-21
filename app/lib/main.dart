@@ -15,6 +15,7 @@ import 'files_screen.dart';
 import 'history_models.dart';
 import 'models.dart';
 import 'myosa_drawer.dart';
+import 'notif_service.dart';
 import 'nav_rail.dart';
 import 'provider_screen.dart';
 import 'secondary_screen.dart';
@@ -26,6 +27,8 @@ import 'vps_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Notifikasi lokal (aman gagal di platform tanpa dukungan).
+  NotifService.instance.init();
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
     statusBarIconBrightness: Brightness.light,

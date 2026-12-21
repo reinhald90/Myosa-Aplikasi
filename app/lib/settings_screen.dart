@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'agent_models.dart';
 import 'api.dart';
+import 'notif_service.dart';
 import 'features_api.dart';
 import 'theme.dart';
 
@@ -303,6 +304,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 8),
                 Text(_msg, style: const TextStyle(fontSize: 10.5, color: Ag.dim)),
               ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionLabel('notifikasi', icon: Icons.notifications_none),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Notifikasi lokal',
+                            style: TextStyle(fontSize: 12.5, color: Ag.text)),
+                        SizedBox(height: 2),
+                        Text(
+                            'Beri tahu saat jawaban siap, izin diminta, '
+                            'dan saat Myosa mengendalikan HP.',
+                            style: TextStyle(
+                                fontSize: 10.5,
+                                color: Ag.dimmer,
+                                height: 1.4)),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: NotifService.instance.enabled,
+                    activeColor: Ag.violet,
+                    onChanged: (v) async {
+                      await NotifService.instance.setEnabled(v);
+                      if (v) await NotifService.instance.requestPermission();
+                      if (!mounted) return;
+                      setState(() {});
+                    },
+                  ),
+                ],
+              ),
             ],
           ),
         ),

@@ -8,6 +8,7 @@ import 'api.dart';
 import 'attachment_model.dart';
 import 'history_models.dart';
 import 'models.dart';
+import 'notif_service.dart';
 
 enum ConnState { idle, connecting, online, offline, error }
 
@@ -91,6 +92,10 @@ class ChatController extends ChangeNotifier {
       case 'thinking':
         break;
       case 'tool_call':
+        if ((data['name'] ?? '') == 'phone') {
+          NotifService.instance.controlActive(
+              (data['args']?['action'] ?? '').toString());
+        }
         busy = true;
         _add(Bubble(
           kind: BubbleKind.tool,
@@ -102,6 +107,8 @@ class ChatController extends ChangeNotifier {
         ));
         break;
       case 'approval_request':
+        NotifService.instance.approvalNeeded(
+            (data['name'] ?? data['tool'] ?? '').toString());
         busy = true;
         _add(Bubble(
           kind: BubbleKind.approval,
@@ -133,6 +140,9 @@ class ChatController extends ChangeNotifier {
         busy = false;
         steps = (data['steps'] as num?)?.toInt() ?? 0;
         elapsed = (data['elapsed'] as num?)?.toDouble() ?? 0;
+        // Beri tahu pengguna bahwa jawaban siap (notifikasi lokal).
+        NotifService.instance.turnDone(steps: steps, elapsed: elapsed);
+        NotifService.instance.cancelControl();
         if (workdir.isEmpty) workdir = data['workdir'] as String? ?? '';
         final notice = data['notice'] as String?;
         if (notice != null) {

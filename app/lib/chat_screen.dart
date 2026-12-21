@@ -193,6 +193,21 @@ class _ChatScreenState extends State<ChatScreen> {
     return null;
   }
 
+  /// Riwayat aksi phone terakhir (terbaru dulu) untuk chip di island.
+  List<String> get _phoneHistory {
+    final out = <String>[];
+    final list = widget.controller.bubbles;
+    for (var i = list.length - 1; i >= 0 && out.length < 4; i--) {
+      final b = list[i];
+      if (b.kind != BubbleKind.tool || b.tool != 'phone') continue;
+      final a = b.argsPreview;
+      if (a.isEmpty) continue;
+      if (out.contains(a)) continue;
+      out.add(a.length > 28 ? '${a.substring(0, 28)}…' : a);
+    }
+    return out;
+  }
+
   bool get _phoneActive {
     final b = _lastPhone;
     return b != null && b.pending;
@@ -444,6 +459,7 @@ class _ChatScreenState extends State<ChatScreen> {
             busy: c.busy,
             action: _lastPhone?.argsPreview ?? '',
             startedAt: _phoneActive ? (_lastPhone?.ts ?? DateTime.now()) : null,
+            history: _phoneHistory,
           ),
           Expanded(
             child: Stack(
