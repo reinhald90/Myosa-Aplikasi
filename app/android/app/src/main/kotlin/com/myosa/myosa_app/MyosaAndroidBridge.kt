@@ -126,6 +126,17 @@ object MyosaAndroidBridge {
     }
 
     /** TTS butuh init asinkron; laporkan hasil sebenarnya. */
+    private var activeTts: TextToSpeech? = null
+
+    /** Hentikan TTS yang sedang berjalan (Read Aloud). */
+    fun stopSpeak() {
+        try {
+            activeTts?.stop()
+            activeTts?.shutdown()
+        } catch (_: Exception) {}
+        activeTts = null
+    }
+
     fun speak(ctx: Context, text: String, callback: (JSONObject) -> Unit) {
         var tts: TextToSpeech? = null
         var answered = false
@@ -142,6 +153,7 @@ object MyosaAndroidBridge {
                 finish(JSONObject().put("ok", false).put("error", "mesin TTS tidak tersedia"))
             } else {
                 tts?.language = Locale.getDefault()
+                activeTts = tts
                 tts?.speak(text.take(1000), TextToSpeech.QUEUE_FLUSH, null, "myosa")
                 handler.postDelayed({ finish(JSONObject().put("ok", true).put("result", "TTS dimulai")) }, 400)
             }

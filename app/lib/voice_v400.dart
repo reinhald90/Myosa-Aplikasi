@@ -38,8 +38,9 @@ class VoiceService {
     final clean = _clean(text);
     if (clean.isEmpty) return false;
     try {
-      final ok = await _ch.invokeMethod<bool>('run', {'action': 'native:tts', 'text': clean});
-      return ok == true;
+      final r = await _ch.invokeMethod<dynamic>('speak', {'text': clean});
+      if (r is String) return r.contains('"ok":true');
+      return r == true;
     } catch (_) {
       return false;
     }
@@ -47,16 +48,15 @@ class VoiceService {
 
   Future<void> stop() async {
     try {
-      await _ch.invokeMethod('run', {'action': 'native:tts_stop'});
+      await _ch.invokeMethod('stopSpeak');
     } catch (_) {}
   }
 
   /// Dengarkan suara user (STT Android). Mengembalikan teks atau null.
   Future<String?> listen() async {
     try {
-      final r = await _ch.invokeMapMethod<String, dynamic>('run',
-          {'action': 'native:speech_recognize'});
-      final t = (r?['text'] ?? '').toString().trim();
+      final r = await _ch.invokeMethod<dynamic>('listen');
+      final t = (r ?? '').toString().trim();
       return t.isEmpty ? null : t;
     } catch (_) {
       return null;

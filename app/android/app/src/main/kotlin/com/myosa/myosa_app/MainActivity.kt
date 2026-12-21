@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.net.Uri
 import android.os.Build
+import android.speech.SpeechRecognizer
 import android.provider.Settings
 import android.text.TextUtils
 import androidx.core.app.ActivityCompat
@@ -216,6 +217,21 @@ class MainActivity : FlutterActivity() {
             }
 
             "run" -> runAction(call, result)
+            "speak" -> {
+                val text = call.argument<String>("text") ?: ""
+                MyosaAndroidBridge.speak(this, text) { o -> result.success(o) }
+            }
+            "stopSpeak" -> {
+                MyosaAndroidBridge.stopSpeak()
+                result.success(true)
+            }
+            "listen" -> {
+                if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                    result.success(null)
+                } else {
+                    listenOnce { text -> result.success(text) }
+                }
+            }
 
             // ------------------------------------------------ native (utama)
             "native" -> handleNative(call, result)
@@ -458,6 +474,51 @@ class MainActivity : FlutterActivity() {
         val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: return false
         val expected = "$packageName/${MyosaNotificationService::class.java.name}"
         return flat.split(':').any { it.equals(expected, ignoreCase = true) }
+    }
+
+    private var recognizer: SpeechRecognizer? = null
+
+    /** Dengar sekali: hasil teks lewat callback (null = gagal/kosong). */
+    private fun listenOnce(cb: (String?) -> Unit) {
+        runOnUiThread {
+            try {
+                recognizer?.destroy()
+                val r = SpeechRecognizer.createSpeechRecognizer(this)
+                recognizer = r
+                var answered = false
+                fun finish(t: String?) {
+                    if (answered) return
+                    answered = true
+                    try { r.destroy() } catch (_: Exception) {}
+                    cb(t)
+                }
+                r.setRecognitionListener(object : android.speech.RecognitionListener {
+                    override fun onResults(b: android.os.Bundle) {
+                        val list = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        finish(list?.firstOrNull())
+                    }
+                    override fun onError(err: Int) = finish(null)
+                    override fun onReadyForSpeech(p: android.os.Bundle?) {}
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(v: Float) {}
+                    override fun onBufferReceived(buf: ByteArray?) {}
+                    override fun onEndOfSpeech() {}
+                    override fun onPartialResults(p: android.os.Bundle?) {}
+                    override fun onEvent(t: Int, p: android.os.Bundle?) {}
+                })
+                val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,
+                        java.util.Locale.getDefault().toLanguageTag())
+                }
+                r.startListening(intent)
+                android.os.Handler(android.os.Looper.getMainLooper())
+                    .postDelayed({ finish(null) }, 12000)
+            } catch (e: Exception) {
+                cb(null)
+            }
+        }
     }
 
     private fun runAction(call: MethodCall, result: MethodChannel.Result) {
