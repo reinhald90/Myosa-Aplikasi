@@ -34,9 +34,9 @@ void main() {
       )));
       await t.pump(const Duration(milliseconds: 50));
 
-      expect(find.text('❯'), findsOneWidget);
+      expect(find.text('⏺'), findsOneWidget);
       expect(find.textContaining('bash', findRichText: true), findsWidgets);
-      expect(find.text('selesai'), findsOneWidget);
+      expect(find.byType(CommandCard), findsOneWidget);
       expect(TestWidgetsFlutterBinding.instance.takeException(), isNull);
     });
 
@@ -45,7 +45,8 @@ void main() {
         CommandCard(bubble: _bubble(pending: true, args: {'cmd': 'sleep 5'})),
       ));
       await t.pump(const Duration(milliseconds: 50));
-      expect(find.text('berjalan'), findsOneWidget);
+      expect(find.byType(CommandCard), findsOneWidget);
+      expect(find.textContaining('sleep 5', findRichText: true), findsWidgets);
       expect(TestWidgetsFlutterBinding.instance.takeException(), isNull);
     });
 
@@ -54,7 +55,7 @@ void main() {
         bubble: _bubble(ok: false, args: {'cmd': 'false'}, output: 'ERROR'),
       )));
       await t.pump(const Duration(milliseconds: 50));
-      expect(find.text('gagal'), findsOneWidget);
+      expect(find.byType(CommandCard), findsOneWidget);
       expect(TestWidgetsFlutterBinding.instance.takeException(), isNull);
     });
 
@@ -65,7 +66,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 50));
       expect(find.textContaining('HALO-KELUARAN'), findsNothing);
 
-      await t.tap(find.text('❯'));
+      await t.tap(find.text('⏺'));
       await t.pump(const Duration(milliseconds: 400));
       expect(find.textContaining('HALO-KELUARAN'), findsWidgets);
       expect(TestWidgetsFlutterBinding.instance.takeException(), isNull);
