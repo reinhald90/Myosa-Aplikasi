@@ -25,6 +25,7 @@ enum NavTarget {
   settings,
   permissions,
   features,
+  projects,
   about,
 }
 
@@ -263,6 +264,8 @@ class _MyosaDrawerState extends State<MyosaDrawer> {
                   _item(Icons.extension_outlined, 'Fitur Baru v3',
                       NavTarget.features,
                       trailing: _chip('10', color: Ag.violet)),
+                  _item(Icons.folder_special_outlined, 'Projects',
+                      NavTarget.projects),
 
                   _divider('Configuration'),
                   _item(Icons.settings_outlined, 'Settings', NavTarget.settings),

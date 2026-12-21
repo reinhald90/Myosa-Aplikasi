@@ -174,6 +174,14 @@ TOOLS = [
             {"text": ("string", "isi catatan")}, ["text"]),
     _schema("note_list", "Baca catatan terakhir dari ~/.myosa/notes.md", {}, []),
     _schema("doctor", "Health check server (provider, disk, memori, layanan, alat). Hanya baca.", {}, []),
+    _schema("web_search",
+            "Cari di web (DuckDuckGo) dan baca halaman teratas. Hasil bernomor "
+            "untuk sitasi [1], [2]. Gunakan saat jawaban butuh info terkini.",
+            {"query": ("string", "kata kunci"), "n": ("integer", "jumlah hasil, 1-8")},
+            ["query"]),
+    _schema("web_fetch",
+            "Baca isi sebuah halaman web (http/https) sebagai teks bersih.",
+            {"url": ("string", "alamat http/https")}, ["url"]),
     _schema("spawn_agents",
             "Jalankan 1-4 sub-agen PARALEL yang hanya membaca, lalu kembalikan ringkasan tiap agen.",
             {"tasks": ("string", "daftar tugas, satu per baris (maks 4)")}, ["tasks"]),
@@ -194,6 +202,7 @@ class Session:
     persona: str = "default"   # nama persona (features2.personas_list)
     temperature: float | None = None  # None = pakai bawaan provider
     memory: str = ""           # ringkasan percakapan lama (features2.memory)
+    project_id: str = ""       # project (chatplus) -> instruksi bersama
 
     def path(self, p: str) -> str:
         p = os.path.expanduser(p or ".")
@@ -356,6 +365,7 @@ EXTRA_READ = {
     "note_list", "doctor", "shell", "ssh", "scp",
 }
 READ_ONLY_TOOLS |= EXTRA_READ
+READ_ONLY_TOOLS |= {"web_search", "web_fetch"}
 
 
 def _sh(cmd: str, cwd: str | None = None, timeout: int = 30) -> str:
@@ -561,7 +571,39 @@ def _t_doctor(s: Session, a: dict) -> str:
     return "\n".join(lines)
 
 
+def _t_web_search(s: Session, a: dict) -> str:
+    import chatplus
+    q = str(a.get("query") or "").strip()
+    if not q:
+        return "ERROR: query kosong"
+    n = int(a.get("n") or 5)
+    try:
+        d = chatplus.web_search(q, n=n, fetch_top=2)
+    except Exception as e:  # noqa: BLE001
+        return f"ERROR: {type(e).__name__}: {e}"
+    if not d["results"]:
+        return f"(tidak ada hasil untuk '{q}')"
+    lines = []
+    for r in d["results"]:
+        lines.append(f"[{r['index']}] {r['title']}\n{r['url']}\n"
+                     f"{r.get('snippet') or ''}\n{r.get('content') or ''}".strip())
+    return cut("\n\n".join(lines))
+
+
+def _t_web_fetch(s: Session, a: dict) -> str:
+    import chatplus
+    url = str(a.get("url") or "").strip()
+    if not url.startswith(("http://", "https://")):
+        return "ERROR: url harus http/https"
+    try:
+        return chatplus.strip_html(chatplus._http_get(url, timeout=15.0), 6000)
+    except Exception as e:  # noqa: BLE001
+        return f"ERROR: {type(e).__name__}: {e}"
+
+
 DISPATCH.update({
+    "web_search": _t_web_search,
+    "web_fetch": _t_web_fetch,
     "system_info": _t_system_info,
     "port_list": _t_port_list,
     "top_procs": _t_top_procs,
@@ -681,6 +723,7 @@ def build_system_prompt(session: Session) -> str:
     """
     ck = (str(session.mode), str(session.deep), int(session.perm),
           str(getattr(session, "persona", "default")),
+          str(getattr(session, "project_id", "")),
           str(getattr(session, "memory", ""))[:200])
     hit = _PROMPT_CACHE.get(ck)
     if hit is not None:
@@ -697,6 +740,15 @@ def build_system_prompt(session: Session) -> str:
     mem = str(getattr(session, "memory", "") or "").strip()
     if mem:
         parts.append("## Memori percakapan sebelumnya\n" + mem)
+    pid = str(getattr(session, "project_id", "") or "").strip()
+    if pid:
+        try:
+            import chatplus
+            pp = chatplus.project_prompt(pid)
+            if pp:
+                parts.append(pp)
+        except Exception:
+            pass
     parts += [
         SYSTEM_PROMPT.strip(),
         f"\n## Mode kerja\nMODE = {session.mode} ({features.MODE_INFO.get(session.mode, '-')}).",

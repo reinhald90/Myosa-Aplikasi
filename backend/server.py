@@ -45,6 +45,7 @@ except Exception:  # noqa: BLE001
     _DEFAULT_RESPONSE = JSONResponse
 
 import attachments
+import chatplus
 import engine
 import features
 import features2
@@ -623,6 +624,7 @@ def session_detail(sid: str) -> dict:
     if not s.messages:
         s.messages = [m for m in rec.get("messages", [])
                       if m.get("role") in ("user", "assistant")]
+    s.project_id = rec.get("project_id") or ""
     mem = features2.memory_get(sid)
     if mem.get("summary"):
         s.memory = mem["summary"]
@@ -1646,6 +1648,149 @@ def tool_perms() -> dict:
 def tool_perm_set(body: ToolPermIn) -> dict:
     try:
         return features2.tool_perm_set(body.tool, body.mode)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# ====================================================================== v4.0.0
+# 5 fitur ala ChatGPT: Canvas/Artifacts, Branch, Voice, Web Search, Projects.
+
+# ---- 1. Canvas / Artifacts ----
+
+@app.get("/api/artifacts", dependencies=[Depends(auth)])
+def artifacts_list(session_id: str = Query(default="default")) -> dict:
+    """Semua artifact (blok kode) dari percakapan sesi ini."""
+    rec = history.load(session_id) or {}
+    out: list[dict] = []
+    for i, m in enumerate(rec.get("messages") or []):
+        if m.get("role") != "assistant":
+            continue
+        for a in chatplus.extract_artifacts(m.get("content") or ""):
+            a["message_index"] = i
+            out.append(a)
+    return {"session_id": session_id, "count": len(out), "artifacts": out}
+
+
+class ArtifactIn(BaseModel):
+    text: str
+
+
+@app.post("/api/artifacts/extract", dependencies=[Depends(auth)])
+def artifacts_extract(body: ArtifactIn) -> dict:
+    """Ekstrak artifact dari teks jawaban (dipakai aplikasi saat streaming)."""
+    arts = chatplus.extract_artifacts(body.text)
+    return {"count": len(arts), "artifacts": arts}
+
+
+# ---- 2. Branch / Fork ----
+
+class BranchIn(BaseModel):
+    at_index: int | None = None
+    title: str = ""
+    keep_after: bool = False
+
+
+@app.post("/api/sessions/{sid}/branch", dependencies=[Depends(auth)])
+def session_branch(sid: str, body: BranchIn) -> dict:
+    try:
+        r = chatplus.fork_session(sid, body.at_index, body.title, body.keep_after)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"ok": True, **r}
+
+
+@app.get("/api/sessions/{sid}/branches", dependencies=[Depends(auth)])
+def session_branches(sid: str) -> dict:
+    try:
+        return chatplus.branch_tree(sid)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+# ---- 3. Voice / Read Aloud ----
+
+class VoiceIn(BaseModel):
+    auto_speak: bool | None = None
+    rate: float | None = None
+    pitch: float | None = None
+    locale: str | None = None
+    voice: str | None = None
+
+
+@app.get("/api/voice", dependencies=[Depends(auth)])
+def voice_get() -> dict:
+    return chatplus.voice_get()
+
+
+@app.put("/api/voice", dependencies=[Depends(auth)])
+def voice_set(body: VoiceIn) -> dict:
+    return chatplus.voice_set(body.model_dump(exclude_none=True))
+
+
+# ---- 4. Web Search ----
+
+class WebSearchIn(BaseModel):
+    query: str
+    n: int = 5
+    fetch_top: int = 2
+
+
+@app.post("/api/websearch", dependencies=[Depends(auth)])
+def websearch(body: WebSearchIn) -> dict:
+    try:
+        return chatplus.web_search(body.query, n=body.n, fetch_top=body.fetch_top)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"{type(e).__name__}: {e}")
+
+
+# ---- 5. Projects ----
+
+class ProjectIn(BaseModel):
+    id: str | None = None
+    name: str
+    desc: str = ""
+    instructions: str = ""
+    color: str = "#7C6CF0"
+
+
+@app.get("/api/projects", dependencies=[Depends(auth)])
+def projects_list() -> dict:
+    rows = chatplus.projects_list()
+    for p in rows:
+        p["sessions"] = len(chatplus.project_sessions(p["id"]))
+    return {"projects": rows, "count": len(rows)}
+
+
+@app.post("/api/projects", dependencies=[Depends(auth)])
+def project_save(body: ProjectIn) -> dict:
+    try:
+        p = chatplus.project_save(body.model_dump())
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "project": p}
+
+
+@app.delete("/api/projects/{pid}", dependencies=[Depends(auth)])
+def project_delete(pid: str) -> dict:
+    return {"ok": chatplus.project_delete(pid)}
+
+
+@app.get("/api/projects/{pid}/sessions", dependencies=[Depends(auth)])
+def project_sessions(pid: str) -> dict:
+    return {"project_id": pid, "sessions": chatplus.project_sessions(pid)}
+
+
+class AssignIn(BaseModel):
+    session_id: str
+    project_id: str | None = None
+
+
+@app.post("/api/projects/assign", dependencies=[Depends(auth)])
+def project_assign(body: AssignIn) -> dict:
+    try:
+        return chatplus.project_assign(body.session_id, body.project_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

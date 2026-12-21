@@ -7,7 +7,10 @@ import 'agent_models.dart';
 import 'api.dart';
 import 'attachment_model.dart';
 import 'attachment_view.dart';
+import 'artifacts_v400.dart';
 import 'chat_controller.dart';
+import 'projects_v400.dart';
+import 'voice_v400.dart';
 import 'slash_commands.dart';
 import 'chat_search_bar.dart';
 import 'command_card.dart';
@@ -404,6 +407,25 @@ class _ChatScreenState extends State<ChatScreen> {
     _snack('Transkrip Markdown disalin (${md.length} karakter)');
   }
 
+  Future<void> _bukaCanvas() async {
+    final arts = <Artifact>[];
+    for (final b in widget.controller.bubbles) {
+      if (b.kind == BubbleKind.agent && b.text.isNotEmpty) {
+        arts.addAll(extractArtifactsLocal(b.text));
+      }
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Ag.bgRaised,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Ds.rLg)),
+      ),
+      builder: (_) => ArtifactSheet(artifacts: arts),
+    );
+  }
+
   Future<void> _pickModel() async {
     final m = await showModelPicker(context);
     if (!mounted || m == null) return;
@@ -543,6 +565,16 @@ class _ChatScreenState extends State<ChatScreen> {
           title: 'GitHub: repo, PR, berkas',
           icon: Icons.hub_outlined,
           group: 'Integrasi'),
+      PaletteAction(
+          id: 'project',
+          title: 'Masukkan percakapan ke Project',
+          icon: Icons.folder_outlined,
+          group: 'Chat'),
+      PaletteAction(
+          id: 'canvas',
+          title: 'Canvas / Artifacts',
+          icon: Icons.auto_awesome_mosaic_rounded,
+          group: 'Chat'),
     ]);
     if (!mounted || picked == null) return;
     switch (picked) {
@@ -552,6 +584,12 @@ class _ChatScreenState extends State<ChatScreen> {
         await _openPrompts();
       case 'export':
         await _exportChat();
+      case 'project':
+        await showAssignProjectSheet(context, Api.instance.cfg.sessionId, () {
+          _snack('Project diperbarui');
+        });
+      case 'canvas':
+        await _bukaCanvas();
       case 'model':
         await _pickModel();
       case 'text':
@@ -1189,7 +1227,7 @@ class _MessageRow extends StatelessWidget {
       case BubbleKind.user:
         return _userBubble();
       case BubbleKind.agent:
-        return _agentBlock();
+        return _agentBlock(context);
       case BubbleKind.tool:
         return CommandCard(bubble: bubble);
       case BubbleKind.approval:
@@ -1382,7 +1420,8 @@ class _MessageRow extends StatelessWidget {
   }
 
   // ----------------------------------------------------------------- agent
-  Widget _agentBlock() {
+  Widget _agentBlock(BuildContext context) {
+    final nav = Navigator.of(context);
     final hasThinking = bubble.thinking.trim().isNotEmpty;
     final empty =
         bubble.text.isEmpty && bubble.attachments.isEmpty && !hasThinking;
@@ -1428,6 +1467,12 @@ class _MessageRow extends StatelessWidget {
                   if (bubble.attachments.isNotEmpty)
                     AttachmentStrip(items: bubble.attachments),
                   if (bubble.text.isNotEmpty) MarkdownView(bubble.text),
+                  if (!bubble.pending && bubble.text.isNotEmpty)
+                    ...extractArtifactsLocal(bubble.text).map((a) => ArtifactCard(
+                          artifact: a,
+                          onOpen: () => nav.push(MaterialPageRoute(
+                              builder: (_) => CanvasScreen(artifact: a))),
+                        )),
                   if (bubble.pending && bubble.text.isNotEmpty)
                     const Padding(
                       padding: EdgeInsets.only(top: 2),
@@ -2013,6 +2058,17 @@ class _ComposerState extends State<_Composer> {
                     widget.onChanged?.call();
                   },
                 ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6, left: 2, right: 2),
+                child: Row(children: [
+                  _WebSearchChip(onPick: (t) {
+                    widget.controller.text = t;
+                    widget.controller.selection = TextSelection.collapsed(
+                        offset: widget.controller.text.length);
+                    widget.onChanged?.call();
+                  }),
+                ]),
+              ),
               if (widget.draft.isNotEmpty && widget.onRemoveDraft != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 6),
@@ -2034,6 +2090,13 @@ class _ComposerState extends State<_Composer> {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     // "+" lampiran / alat cepat
+                    if (!widget.busy)
+                      MicButton(onText: (t) {
+                        widget.controller.text = t;
+                        widget.controller.selection = TextSelection.collapsed(
+                            offset: widget.controller.text.length);
+                        widget.onChanged?.call();
+                      }),
                     Semantics(
                       button: true,
                       label: 'Lampiran',
@@ -2242,6 +2305,7 @@ class _MsgActionsState extends State<_MsgActions> {
           color: _copied ? Ag.sage : null,
         ),
         _iconBtn(Icons.ios_share_rounded, 'Bagikan', _share),
+        ReadAloudButton(text: widget.text),
         if (widget.showRegenerate && widget.onRegenerate != null)
           _iconBtn(Icons.refresh_rounded, 'Putar ulang jawaban',
               widget.onRegenerate!),
@@ -2408,6 +2472,97 @@ class _DateDivider extends StatelessWidget {
                 fontSize: 10, fontWeight: FontWeight.w600, color: Ag.dimmer),
           ),
         ),
+      ),
+    );
+  }
+}
+
+
+/// Chip "Cari web" ala ChatGPT: buka hasil pencarian web dan tempelkan
+/// sebagai konteks ke composer (memakai tool web_search backend).
+class _WebSearchChip extends StatefulWidget {
+  const _WebSearchChip({required this.onPick});
+  final void Function(String text) onPick;
+
+  @override
+  State<_WebSearchChip> createState() => _WebSearchChipState();
+}
+
+class _WebSearchChipState extends State<_WebSearchChip> {
+  bool _on = false;
+  bool _busy = false;
+
+  Future<void> _cari() async {
+    if (_busy) return;
+    final q = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: Ag.panel,
+        title: const Text('Cari di web', style: TextStyle(fontSize: 15)),
+        content: TextField(
+          controller: q,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'kata kunci…'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Cari')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final query = q.text.trim();
+    if (query.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final d = await Api.instance.post('/api/websearch', {'query': query, 'n': 4, 'fetch_top': 1});
+      final rows = (d['results'] as List? ?? []).map((e) => (e as Map)).toList();
+      if (!mounted) return;
+      final buf = StringBuffer('Gunakan hasil pencarian web berikut untuk menjawab "$query":\n');
+      for (final r in rows) {
+        buf.writeln('[${r['index']}] ${r['title']}\n${r['url']}\n${(r['snippet'] ?? '').toString()}');
+      }
+      buf.writeln('\nPertanyaan: ');
+      widget.onPick(buf.toString());
+      setState(() => _on = true);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Gagal cari web: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      key: const ValueKey('websearch-chip'),
+      borderRadius: BorderRadius.circular(20),
+      onTap: _cari,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: _on ? Ag.violet.withOpacity(.16) : Ag.panel,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: _on ? Ag.violet.withOpacity(.6) : Ag.line),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (_busy)
+            const SizedBox(
+                width: 11,
+                height: 11,
+                child: CircularProgressIndicator(strokeWidth: 1.5, color: Ag.violet))
+          else
+            Icon(Icons.travel_explore_rounded,
+                size: 14, color: _on ? Ag.violet : Ag.dim),
+          const SizedBox(width: 5),
+          Text(_busy ? 'Mencari…' : (_on ? 'Web aktif' : 'Cari web'),
+              style: TextStyle(
+                  fontSize: 11, color: _on ? Ag.violet : Ag.dim)),
+        ]),
       ),
     );
   }
