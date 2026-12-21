@@ -5,6 +5,9 @@ __pycache__/
 *.log
 mock.log
 server.log
+# cadangan manual sebelum perubahan besar
+*.bak
+*.bak-*
 
 # --- Flutter / Android ---
 app/build/
