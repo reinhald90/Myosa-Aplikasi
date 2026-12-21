@@ -2,135 +2,136 @@
 
 # Myosa App
 
-**Klien Android + backend untuk Asisten AI yang bekerja di server.**
+**Asisten AI yang bekerja langsung di servermu — dari ponselmu.**
 
-Kode sumber aplikasi Flutter dan backend FastAPI Myosa.
+Distribusi resmi APK Myosa App (Android). Ditenagai backend FastAPI dengan agent loop, kendali berkas, terminal, dan kanal perangkat.
 
-[![Rilis APK](https://img.shields.io/badge/APK-Myosa--Rilis-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/reinhald90/Myosa-Rilis/releases/latest)
-[![Flutter](https://img.shields.io/badge/flutter-3.24%2B-02569B?style=flat-square&logo=flutter&logoColor=white)](#persyaratan)
-[![FastAPI](https://img.shields.io/badge/backend-FastAPI%202.0.0-009688?style=flat-square&logo=fastapi&logoColor=white)](#backend)
-[![Lisensi](https://img.shields.io/badge/lisensi-MIT-7C6CF0?style=flat-square)](#lisensi)
+[![Rilis terbaru](https://img.shields.io/github/v/release/reinhald90/Myosa-Rilis?label=versi&style=flat-square)](https://github.com/reinhald90/Myosa-Rilis/releases/latest)
+[![Unduhan](https://img.shields.io/github/downloads/reinhald90/Myosa-Rilis/total?label=unduhan&style=flat-square)](https://github.com/reinhald90/Myosa-Rilis/releases)
+[![Platform](https://img.shields.io/badge/Android%205.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](#persyaratan)
+[![Lisensi](https://img.shields.io/badge/MIT-7C6CF0?style=flat-square)](#lisensi)
 
-[**⬇ Unduh APK**](https://github.com/reinhald90/Myosa-Rilis/releases/latest) · [Catatan rilis](https://github.com/reinhald90/Myosa-Rilis/releases)
+[**⬇ Unduh APK terbaru**](https://github.com/reinhald90/Myosa-Rilis/releases/latest) · [All releases](https://github.com/reinhald90/Myosa-Rilis/releases) · [Issues](https://github.com/reinhald90/Myosa-Rilis/issues)
+
+**Bahasa / Languages:** [Indonesia](README.md) · [English](README_ENGLISH.md) · [Español](README_ES.md) · [日本語](README_JA.md) · [中文](README_ZH.md)
 
 </div>
 
 ---
 
-## Ringkasan
+## Tangkapan layar
 
-Repo ini berisi dua bagian yang bekerja berpasangan:
+<div align="center">
 
-- **`app/`** — aplikasi Android (Flutter) sebagai antarmuka.
-- **`backend/`** — server FastAPI yang menjalankan agent loop dan akses sistem.
+  <img src="screenshots/01-chat.png" width="190" alt="Chat">
+  <img src="screenshots/02-agent.png" width="190" alt="Agent">
+  <img src="screenshots/03-files.png" width="190" alt="Files">
+  <img src="screenshots/04-terminal.png" width="190" alt="Terminal">
 
-APK siap pasang didistribusikan terpisah di repo publik
-[**Myosa-Rilis**](https://github.com/reinhald90/Myosa-Rilis/releases/latest).
+  <img src="screenshots/05-vps.png" width="190" alt="VPS">
+  <img src="screenshots/06-settings.png" width="190" alt="Settings">
+  <img src="screenshots/07-about.png" width="190" alt="About">
+  <img src="screenshots/08-phone.png" width="190" alt="Phone">
+
+<sub>Diambil dari build 1.5.1 (rail navigasi) dengan data server nyata.</sub>
+
+</div>
+
+---
+
+## Tentang
+
+Myosa App adalah klien Android untuk **Myosa Agent** — asisten AI yang tidak hanya menjawab, tetapi benar-benar mengeksekusi: membaca dan menulis berkas, menjalankan perintah di server, memantau layanan, sampai mengendalikan perangkat Android.
+
+Setiap aksi yang mengubah sistem ditampilkan sebagai permintaan izin. Tidak ada tindakan diam-diam.
+
+## Fitur
+
+| Kemampuan | Keterangan |
+|---|---|
+| **Chat streaming** | Jawaban mengalir real-time lewat WebSocket, blok kode dengan tombol salin |
+| **Kendali server** | Baca/tulis berkas, terminal, pemantauan layanan, log, status sistem |
+| **Kendali perangkat** | Baterai, penyimpanan, jaringan, sensor, kamera, lokasi, SMS, TTS |
+| **Riwayat percakapan** | Tersimpan persisten di server, bisa dicari dan dibuka ulang |
+| **Multimodal** | Kirim gambar sebagai lampiran, dikirim inline ke model |
+| **Mode kerja** | dev, eng, ops, cyber, data, riset — masing-masing punya panduan perilaku |
+| **Tingkat izin** | L0 baca-saja sampai L3 penuh, bisa diubah kapan saja |
+| **Rail navigasi** | Chat, Agent, Files, Terminal, Phone selalu terjangkau satu ketukan |
+
+## Unduh & Pasang
+
+1. Buka halaman [Releases](https://github.com/reinhald90/Myosa-Rilis/releases/latest).
+2. Unduh berkas `myosa-agent-<versi>.apk` terbaru.
+3. Buka berkas di perangkat, izinkan **"instal dari sumber ini"** bila diminta.
+4. Jalankan aplikasi, lalu isi **URL backend** dan **token** di tab Server.
+
+> APK ditandatangani dengan kunci rilis yang sama, sehingga pembaruan dapat dipasang di atas versi sebelumnya tanpa menghapus data.
+
+## Riwayat versi
+
+| Versi | Build | Sorotan | Berkas |
+|---|---|---|---|
+| **1.5.1** | 9 | Rail navigasi ikon, perbaikan kode inline markdown | `myosa-agent-1.5.1.apk` |
+| 1.4.0 | 8 | Poles UI/UX: token desain, komponen baru, header & composer baru | `myosa-agent-1.4.0.apk` |
+| 1.0.0 | 1 | Lampiran gambar inline ke model | `myosa-agent-multimodal.apk` |
+| 1.0.0 | 1 | Build awal: chat streaming, kendali server & perangkat | `myosa-agent-v1.3.apk` |
+
+Setiap rilis menyertakan catatan perubahan, ukuran berkas, dan sidik `sha256`.
+
+## Verifikasi unduhan
+
+```bash
+sha256sum myosa-agent-1.5.1.apk
+# d2a5e2964dde2ea3d6395b84584dad043163aed550cf678ca0182aa34afc1277
+```
+
+```powershell
+Get-FileHash myosa-agent-1.5.1.apk -Algorithm SHA256
+```
+
+## Persyaratan <a id="persyaratan"></a>
+
+- **Android 5.0 (API 21)** atau lebih baru
+- Server yang menjalankan **Myosa Backend** (FastAPI) dan dapat dijangkau perangkat
+  (lewat HTTPS, SSH tunnel, atau WireGuard)
+- Kunci API penyedia model (OpenAI-compatible) yang diisi lewat aplikasi
 
 ## Arsitektur
 
 ```
-Aplikasi Android (Flutter)
+Android App (Flutter)
    ├── WS  /ws/chat    → chat + agent loop (streaming)
-   ├── WS  /ws/phone   → kanal perangkat (native + Termux:API)
-   └── REST /api/*     → berkas, pengaturan, riwayat, doctor, tim
+   ├── WS  /ws/phone   → device channel (native + Termux:API)
+   └── REST /api/*     → files, settings, history, doctor, team
             ↓
-Backend FastAPI (uvloop + httptools + orjson + gzip)
+FastAPI Backend 2.0.0 (uvloop + httptools + orjson + gzip)
             ↓
-Myosa Agent engine → Penyedia AI (OpenAI-compatible)
+Myosa Agent engine → AI provider (OpenAI-compatible)
 ```
-
-## Aplikasi (Flutter)
-
-| Aspek | Keterangan |
-|---|---|
-| **Navigasi** | Rail ikon: Chat, Agent, Files, Terminal, Phone |
-| **Chat** | Streaming real-time, blok kode dengan tombol salin, lampiran gambar |
-| **Berkas** | Penjelajah berkas server, unggah dan unduh |
-| **Terminal** | Perintah non-interaktif dengan keluaran berwarna |
-| **Perangkat** | Baterai, penyimpanan, jaringan, sensor, kamera, lokasi, SMS, TTS |
-| **Desain** | Palet charcoal, aksen violet terbatas, tipografi Inter |
-
-### Menjalankan
-
-```bash
-cd app
-flutter pub get
-flutter run
-flutter build apk --release
-```
-
-### Pengujian
-
-```bash
-cd app
-flutter analyze
-flutter test        # 47 tes
-```
-
-## Backend
-
-Versi saat ini: **2.0.0** — fokus pada percepatan respons.
-
-| Optimasi | Efek terukur |
-|---|---|
-| **uvloop + httptools** | Event loop dan parser HTTP lebih cepat |
-| **GZipMiddleware** (min 1 KB) | Daftar 11,9 KB → 2,2 KB (**−82%**) |
-| **orjson** | Serialisasi JSON lebih cepat, fallback otomatis |
-| **Cache klien provider** | Pool koneksi dipakai ulang, tanpa handshake TLS berulang |
-| **Cache system prompt** | 3,3 µs → 0,5 µs per langkah (**−83%**) |
-
-Hasil ukur median lokal: `/health` 1,4 → 1,0 ms · `/api/info` 1,5 → 1,1 ms ·
-`/api/sessions` 4,2 → 3,3 ms · `/api/files` 4,5 → 3,1 ms.
-
-### Menjalankan
-
-```bash
-cd backend
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn main:app --host 127.0.0.1 --port 8787 --loop uvloop --http httptools
-```
-
-Token dibuat otomatis di `~/.myosa-app/token.txt`.
-
-### Pengujian
-
-```bash
-cd backend
-for t in uji_*.py; do python3 "$t" || echo "GAGAL $t"; done
-```
-
-## Riwayat rilis
-
-| Versi | Sorotan |
-|---|---|
-| **App 1.5.1** | Rail navigasi ikon, perbaikan kode inline markdown |
-| App 1.4.0 | Poles UI/UX: token desain, komponen baru, header & composer baru |
-| **Backend 2.0.0** | uvloop, gzip, orjson, cache klien dan prompt |
 
 ## Keamanan
 
-- Setiap aksi yang mengubah sistem meminta persetujuan eksplisit di aplikasi.
-- Aturan keras yang tidak bisa dibuka: hapus root/home, format disk, matikan
-  server/SSH/firewall, hapus akun, hapus log.
-- Token wajib pada seluruh endpoint REST dan kanal WebSocket.
-- Kunci API penyedia disimpan di server, tidak pernah dibundel ke dalam APK.
+- Setiap aksi yang mengubah sistem meminta izin eksplisit di aplikasi.
+- Aturan keras yang tidak bisa dibuka lewat izin: menghapus root/home, memformat
+  disk, mematikan server, mematikan SSH/firewall, menghapus akun, menghapus log.
+- Token autentikasi wajib untuk seluruh endpoint dan kanal WebSocket.
+- Kunci API dan token disimpan di server, bukan di dalam APK.
 
-## Persyaratan
+## Dukungan
 
-- **Flutter 3.24+** dan Android SDK 34 (untuk membangun aplikasi)
-- **Python 3.10+** (untuk backend)
-- Android 5.0+ pada perangkat
+- **Masalah atau saran:** [Issues](https://github.com/reinhald90/Myosa-Rilis/issues)
+- **Catatan rilis:** [Releases](https://github.com/reinhald90/Myosa-Rilis/releases)
 
-## Lisensi
+## Lisensi <a id="lisensi"></a>
 
-Dirilis di bawah **MIT License**.
+Dirilis di bawah **MIT License**. Silakan gunakan, ubah, dan sebarkan dengan menyertakan atribusi.
 
 ---
 
 <div align="center">
 
 **Dibuat dan dipelihara oleh [Azure Tech](https://github.com/reinhald90) · [@reinhald90](https://github.com/reinhald90)**
+
+<sub>Myosa App — asisten yang benar-benar bekerja, bukan sekadar menjawab.</sub>
 
 </div>
