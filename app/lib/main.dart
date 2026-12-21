@@ -298,6 +298,9 @@ class _RootShellState extends State<RootShell> {
     return Scaffold(
       key: _scaffold,
       backgroundColor: Ag.bg,
+      // Swipe dari tepi kiri (default 20px) + geser ke kiri untuk menutup.
+      drawerEnableOpenDragGesture: true,
+      drawerEdgeDragWidth: 28,
       drawer: MyosaDrawer(
         onNavigate: _navigate,
         onOpenSession: _openSession,
