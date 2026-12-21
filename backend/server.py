@@ -31,9 +31,18 @@ from pathlib import Path
 import httpx
 from fastapi import (Depends, FastAPI, File, Header, HTTPException, Query,
                      UploadFile, WebSocket, WebSocketDisconnect)
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from openai import AsyncOpenAI
 from pydantic import BaseModel, Field
+
+# orjson ~2-3x lebih cepat dari json bawaan untuk respons besar. Opsional:
+# kalau tidak terpasang, backend tetap jalan memakai JSONResponse biasa.
+try:
+    from fastapi.responses import ORJSONResponse
+    _DEFAULT_RESPONSE = ORJSONResponse
+except Exception:  # noqa: BLE001
+    _DEFAULT_RESPONSE = JSONResponse
 
 import attachments
 import engine
@@ -42,7 +51,7 @@ import history
 from device import BRIDGE
 
 APP_NAME = "Myosa App Backend"
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 
 CFG_DIR = Path(os.path.expanduser("~/.myosa-app"))
 CFG_FILE = CFG_DIR / "config.json"
@@ -121,12 +130,31 @@ def get_session(sid: str) -> engine.Session:
     return s
 
 
+_CLIENT_CACHE: dict[tuple[str, str], AsyncOpenAI] = {}
+
+
 def make_client() -> AsyncOpenAI:
+    """Klien provider, dipakai ulang selama base_url + key tidak berubah.
+
+    Dulu tiap request membuat AsyncOpenAI baru; itu membuang connection pool
+    dan memaksa handshake TLS ulang ke provider, sehingga balasan pertama
+    terasa lambat. Sekarang klien di-cache dan dipakai ulang.
+    """
     prov = CFG.get("provider", {})
     key = (prov.get("api_key") or "").strip()
     if not key:
         raise HTTPException(status_code=400, detail="API key provider belum diisi di aplikasi")
-    return AsyncOpenAI(api_key=key, base_url=(prov.get("base_url") or "https://api.openai.com/v1").rstrip("/"))
+    base = (prov.get("base_url") or "https://api.openai.com/v1").rstrip("/")
+    ck = (base, key)
+    cached = _CLIENT_CACHE.get(ck)
+    if cached is not None:
+        return cached
+    # Simpan hanya satu klien: konfigurasi provider biasanya tunggal, dan ini
+    # mencegah penumpukan pool koneksi saat key diganti-ganti.
+    _CLIENT_CACHE.clear()
+    client = AsyncOpenAI(api_key=key, base_url=base)
+    _CLIENT_CACHE[ck] = client
+    return client
 
 
 def attachment_meta(aid: str) -> dict:
@@ -234,7 +262,12 @@ class RunIn(BaseModel):
     timeout: int = Field(default=60, ge=1, le=300)
 
 
-app = FastAPI(title=APP_NAME, version=VERSION)
+app = FastAPI(title=APP_NAME, version=VERSION, default_response_class=_DEFAULT_RESPONSE)
+
+# Kompresi respons: JSON daftar file/riwayat bisa puluhan KB, dan gzip memangkas
+# waktu kirim ke HP di jaringan seluler. minimum_size menghindari overhead
+# untuk respons kecil seperti /health.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 
 # Klien web (Flutter web / browser) butuh CORS. Token tetap wajib di setiap
 # endpoint, jadi mengizinkan origin tidak membuka akses tanpa kredensial.

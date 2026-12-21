@@ -35,7 +35,11 @@ STATE_DIR = os.path.join(CFG_DIR, "state")
 os.makedirs(STATE_DIR, exist_ok=True)
 
 DEFAULT_WORKDIR = os.path.expanduser("~")
-MAX_STEPS = 25
+# 0 = TANPA BATAS langkah (permintaan user). Set env MYOSA_MAX_STEPS saat start
+# service kalau suatu saat mau membatasi lagi tanpa mengubah kode.
+MAX_STEPS = int(os.environ.get("MYOSA_MAX_STEPS", "0") or 0)
+# Pengaman wall-clock opsional; 0 = tanpa batas waktu.
+MAX_TURN_MINUTES = float(os.environ.get("MYOSA_MAX_TURN_MINUTES", "0") or 0)
 CMD_TIMEOUT = 120
 MAX_OUTPUT = 24000
 
@@ -663,8 +667,19 @@ Aturan:
 """
 
 
+_PROMPT_CACHE: dict[tuple[str, str, int], str] = {}
+
+
 def build_system_prompt(session: Session) -> str:
-    """System prompt dinamis: mode kerja, kedalaman berpikir, tingkat izin."""
+    """System prompt dinamis: mode kerja, kedalaman berpikir, tingkat izin.
+
+    Hasilnya di-cache per (mode, deep, perm): dulu string panjang ini disusun
+    ulang setiap langkah agent, padahal isinya sama selama sesi tidak berubah.
+    """
+    ck = (str(session.mode), str(session.deep), int(session.perm))
+    hit = _PROMPT_CACHE.get(ck)
+    if hit is not None:
+        return hit
     perm_name, perm_desc = features.PERM_LEVELS.get(session.perm, ("NORMAL", ""))
     parts = [
         SYSTEM_PROMPT.strip(),
@@ -686,7 +701,11 @@ def build_system_prompt(session: Session) -> str:
         "Untuk tugas besar, sarankan user memakai tim 6 agen (arsitek, peneliti, "
         "bangun1, bangun2, penguji, keamanan) dari tab Chat.",
     ]
-    return "\n".join(p for p in parts if p)
+    text = "\n".join(p for p in parts if p)
+    if len(_PROMPT_CACHE) > 16:
+        _PROMPT_CACHE.clear()
+    _PROMPT_CACHE[ck] = text
+    return text
 
 
 # ------------------------------------------------------------- persetujuan tool
@@ -746,10 +765,25 @@ class Approvals:
 async def run_turn(client, model: str, session: Session,
                    emit: Callable[[dict], Awaitable[None]],
                    approvals: Approvals) -> None:
-    """Satu giliran user: streaming, eksekusi tool, ulang sampai selesai."""
+    """Satu giliran user: streaming, eksekusi tool, ulang sampai selesai.
+
+    Tanpa batas langkah: loop berjalan sampai model berhenti memanggil tool.
+    Bila MAX_STEPS > 0 (lewat env), loop tetap dibatasi sejumlah itu.
+    Bila MAX_TURN_MINUTES > 0, ada pengaman wall-clock.
+    """
     t0 = time.time()
     step = 0
-    for step in range(1, MAX_STEPS + 1):
+    deadline = (t0 + MAX_TURN_MINUTES * 60) if MAX_TURN_MINUTES else 0.0
+    while True:
+        step += 1
+        if MAX_STEPS and step > MAX_STEPS:
+            await emit({"type": "error",
+                        "message": f"Batas langkah ({MAX_STEPS}) tercapai."})
+            break
+        if deadline and time.time() > deadline:
+            await emit({"type": "error",
+                        "message": f"Batas waktu ({MAX_TURN_MINUTES:g} menit) tercapai."})
+            break
         text = ""
         think = ""
         calls: dict[int, dict] = {}
@@ -838,6 +872,6 @@ async def run_turn(client, model: str, session: Session,
             if name == "cd" and out.startswith("OK"):
                 await emit({"type": "workdir", "path": session.workdir})
 
-    await emit({"type": "done", "steps": MAX_STEPS, "elapsed": round(time.time() - t0, 1),
+    await emit({"type": "done", "steps": step, "elapsed": round(time.time() - t0, 1),
                 "model": model, "workdir": session.workdir,
-                "notice": "Batas langkah tercapai."})
+                "notice": "Giliran dihentikan oleh pengaman (batas langkah/waktu)."})

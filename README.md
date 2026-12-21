@@ -6,6 +6,25 @@ server ini. Dokumen ini menjelaskan instalasi, arsitektur, dan batas nyata.
 **Versi aplikasi saat ini: 1.5.1 (build 9)** — codename *Navigation Rail & Markdown Fix*.
 APK rilis: `myosa-agent-1.5.1.apk` (sha256 `d2a5e2964dde2ea3d6395b84584dad043163aed550cf678ca0182aa34afc1277`).
 
+### Backend 2.0.0 — percepatan respons
+
+- **uvloop + httptools** diaktifkan lewat service systemd
+  (`--loop uvloop --http httptools`): event loop dan parser HTTP lebih cepat.
+- **GZipMiddleware** (minimum 1 KB): respons `/api/files`, `/api/sessions`,
+  `/api/notes` terkompresi otomatis — daftar 11,8 KB turun jadi 2,1 KB (~82%).
+- **orjson** sebagai serializer JSON default (`ORJSONResponse`), dengan
+  fallback ke json bawaan bila paket tidak tersedia.
+- **Klien provider di-cache** per (base_url, api_key) — connection pool dipakai
+  ulang, tidak lagi handshake TLS baru setiap request.
+- **Cache system prompt** per (mode, deep, perm) — hemat ~83% waktu penyusunan
+  prompt tiap langkah agent (2,8 µs → 0,5 µs per langkah).
+- Catatan: perbaikan bug `int(session.deep)` yang membuat chat WS gagal dengan
+  `ValueError: invalid literal for int() with base 10: 'normal'`.
+
+Hasil ukur (median lokal, sebelum → sesudah): `/health` 1,4 → 1,0 ms,
+`/api/info` 1,5 → 1,1 ms, `/api/sessions` 4,2 → 3,3 ms,
+`/api/files` 4,5 → 3,1 ms. Seluruh `uji_*.py` lulus (exit 0).
+
 ### Perubahan 1.5.1 (hasil audit)
 
 - **Rail navigasi baru** (`lib/nav_rail.dart`): ikon Chat / Agent / Files /

@@ -4,3 +4,11 @@ httpx==0.28.1
 openai==3.73.0
 pydantic==2.10.4
 python-multipart==0.0.20
+websockets==17.4
+# --- paket performa (v2.0.0) ---
+# uvloop + httptools: event loop & parser HTTP lebih cepat, dipakai lewat
+# --loop uvloop --http httptools di service systemd.
+uvloop==0.24.0
+httptools==0.9.0
+# orjson: respons JSON lebih cepat (fallback ke json bawaan bila tak ada).
+orjson==3.13.0
