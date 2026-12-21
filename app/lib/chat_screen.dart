@@ -274,51 +274,51 @@ class _ChatScreenState extends State<ChatScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(Ds.rLg)),
       ),
       builder: (_) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 34,
-              height: 4,
-              margin: const EdgeInsets.only(top: 10, bottom: 6),
-              decoration: BoxDecoration(
-                color: Ag.lineHi,
-                borderRadius: BorderRadius.circular(2),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 34,
+                height: 4,
+                margin: const EdgeInsets.only(top: 10, bottom: 12),
+                decoration: BoxDecoration(
+                  color: Ag.lineHi,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-            ),
-            _ActionRow(
-              icon: Icons.search_rounded,
-              title: 'Cari di percakapan',
-              value: _searchOn ? 'aktif' : '',
-              id: 'search',
-            ),
-            _ActionRow(
-              icon: Icons.auto_awesome_outlined,
-              title: 'Pustaka prompt',
-              value: '${PromptLibrary.instance.items.length}',
-              id: 'prompts',
-            ),
-            const _ActionRow(
-              icon: Icons.ios_share_rounded,
-              title: 'Ekspor transkrip',
-              value: 'Markdown',
-              id: 'export',
-            ),
-            _ActionRow(
-              icon: Icons.memory_outlined,
-              title: 'Model',
-              value: Api.instance.model,
-              id: 'model',
-            ),
-            const Divider(color: Ag.line, height: 12),
-            _ActionRow(
-              icon: Icons.text_decrease_rounded,
-              title: 'Ukuran teks',
-              value: DisplayPrefs.instance.label,
-              id: 'text',
-            ),
-            const SizedBox(height: 8),
-          ],
+              const Row(
+                children: [
+                  _QuickAction(
+                    icon: Icons.search_rounded,
+                    label: 'Cari',
+                    id: 'search',
+                  ),
+                  _QuickAction(
+                    icon: Icons.auto_awesome_outlined,
+                    label: 'Prompt',
+                    id: 'prompts',
+                  ),
+                  _QuickAction(
+                    icon: Icons.ios_share_rounded,
+                    label: 'Ekspor',
+                    id: 'export',
+                  ),
+                  _QuickAction(
+                    icon: Icons.memory_outlined,
+                    label: 'Model',
+                    id: 'model',
+                  ),
+                  _QuickAction(
+                    icon: Icons.format_size_rounded,
+                    label: 'Teks',
+                    id: 'text',
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -552,7 +552,8 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      height: 56,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
       decoration: const BoxDecoration(
         color: Ag.bgRaised,
         border: Border(bottom: BorderSide(color: Ag.line)),
@@ -568,11 +569,11 @@ class _Header extends StatelessWidget {
               color: Ag.dim,
               tooltip: 'Menu',
               splashRadius: 18,
-              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             ),
           ),
-          MyosaAvatar(size: 26, active: busy || controlling),
-          const SizedBox(width: 9),
+          MyosaAvatar(size: 28, active: busy || controlling),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -583,8 +584,9 @@ class _Header extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                      fontSize: 12.5, fontWeight: FontWeight.w600, color: Ag.text),
+                      fontSize: 13, fontWeight: FontWeight.w600, color: Ag.text),
                 ),
+                const SizedBox(height: 2),
                 Row(
                   children: [
                     Flexible(
@@ -609,7 +611,7 @@ class _Header extends StatelessWidget {
             color: Ag.dim,
             tooltip: 'Chat baru',
             splashRadius: 18,
-            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
           ),
           if (onMore != null)
             IconButton(
@@ -618,7 +620,7 @@ class _Header extends StatelessWidget {
               color: Ag.dim,
               tooltip: 'Aksi lain',
               splashRadius: 18,
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             ),
         ],
       ),
@@ -1498,49 +1500,48 @@ class _BlinkingCursorState extends State<_BlinkingCursor>
 }
 
 
-/// Baris aksi di menu cepat header chat.
-class _ActionRow extends StatelessWidget {
-  const _ActionRow({
+/// Tombol aksi cepat di menu header: ikon di atas, label pendek di bawah.
+class _QuickAction extends StatelessWidget {
+  const _QuickAction({
     required this.icon,
-    required this.title,
+    required this.label,
     required this.id,
-    this.value = '',
   });
 
   final IconData icon;
-  final String title;
-  final String value;
+  final String label;
   final String id;
 
   @override
   Widget build(BuildContext context) {
-    return Pressable(
-      onTap: () => Navigator.of(context).pop(id),
-      borderRadius: Ds.brSm,
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-        child: Row(
-          children: [
-            Icon(icon, size: 17, color: Ag.dim),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Text(title,
-                  style: const TextStyle(fontSize: 12.5, color: Ag.text)),
-            ),
-            if (value.isNotEmpty)
-              Flexible(
-                child: Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontFamily: Ag.mono, fontSize: 9.5, color: Ag.dimmer),
+    return Expanded(
+      child: Pressable(
+        onTap: () => Navigator.of(context).pop(id),
+        borderRadius: Ds.brMd,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: Ag.panel,
+                  borderRadius: Ds.brMd,
+                  border: Border.all(color: Ag.line),
                 ),
+                child: Icon(icon, size: 19, color: Ag.dim),
               ),
-            const SizedBox(width: 4),
-            const Icon(Icons.chevron_right, size: 15, color: Ag.dimmer),
-          ],
+              const SizedBox(height: 7),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 10.5, color: Ag.dim),
+              ),
+            ],
+          ),
         ),
       ),
     );
