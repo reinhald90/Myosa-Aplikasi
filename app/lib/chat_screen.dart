@@ -76,8 +76,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _loadTitle() async {
     try {
-      final r = await Api.instance.get(
-          '/api/sessions/${Uri.encodeComponent(widget.activeSessionId)}');
+      final r = await Api.instance
+          .get('/api/sessions/${Uri.encodeComponent(widget.activeSessionId)}');
       if (!mounted) return;
       setState(() => _title = (r['title'] ?? 'Percakapan baru').toString());
     } catch (_) {
@@ -91,10 +91,19 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_autoScroll) _jumpToBottom();
   }
 
+  /// Ambang "di bawah": pakai batas 160px agar indikator panah muncul
+  /// sebelum pesan terakhir benar-benar hilang (seperti ChatGPT).
+  static const _bottomSlack = 160;
+
+  bool get _nearBottom {
+    if (!_scroll.hasClients) return true;
+    final p = _scroll.position;
+    return p.pixels >= p.maxScrollExtent - _bottomSlack;
+  }
+
   void _onScroll() {
     if (!_scroll.hasClients) return;
-    final atBottom =
-        _scroll.position.pixels >= _scroll.position.maxScrollExtent - 90;
+    final atBottom = _nearBottom;
     if (atBottom != _autoScroll) setState(() => _autoScroll = atBottom);
     final show = !atBottom;
     if (show != _showJump) setState(() => _showJump = show);
@@ -107,7 +116,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final target = _scroll.position.maxScrollExtent;
       if (animate) {
         _scroll.animateTo(target,
-            duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+            duration: const Duration(milliseconds: 240), curve: Curves.easeOut);
       } else {
         _scroll.jumpTo(target);
       }
@@ -119,13 +128,44 @@ class _ChatScreenState extends State<ChatScreen> {
     if (t.trim().isEmpty && _draft.isEmpty) return;
     widget.controller.send(t, attachments: List.of(_draft));
     _input.clear();
-    setState(() => _draft.clear());
-    _autoScroll = true;
+    setState(() {
+      _draft.clear();
+      _autoScroll = true;
+      _showJump = false;
+    });
     _jumpToBottom(animate: true);
+    // beberapa frame setelahnya (tinggi list berubah) pastikan tetap di dasar
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _autoScroll) _jumpToBottom();
+    });
     if (_title == 'Percakapan baru' && t.trim().isNotEmpty) {
       setState(() => _title =
           t.trim().length > 60 ? '${t.trim().substring(0, 60)}…' : t.trim());
     }
+  }
+
+  /// Regenerasi: kirim ulang pesan user terakhir (bubble jawaban lama dibiarkan
+  /// sebagai riwayat, jawaban baru mengalir di bawahnya).
+  void _regenerate() {
+    final c = widget.controller;
+    if (c.busy) return;
+    for (final b in c.bubbles.reversed) {
+      if (b.kind == BubbleKind.user && b.text.trim().isNotEmpty) {
+        c.send(b.text.trim());
+        _autoScroll = true;
+        _jumpToBottom(animate: true);
+        _snack('Meminta jawaban baru…');
+        return;
+      }
+    }
+  }
+
+  /// Kirim ulang satu pesan user tertentu (aksi "Putar ulang" di balon user).
+  void _retrySend(Bubble b) {
+    if (widget.controller.busy || b.text.trim().isEmpty) return;
+    widget.controller.send(b.text.trim());
+    _autoScroll = true;
+    _jumpToBottom(animate: true);
   }
 
   /// Pilih lampiran dari galeri/kamera (dialog sistem, bukan akses diam-diam).
@@ -181,7 +221,9 @@ class _ChatScreenState extends State<ChatScreen> {
       }
       return;
     }
-    if (mounted && shot == null) _snack(flow.error.isEmpty ? 'Screenshot gagal' : flow.error);
+    if (mounted && shot == null) {
+      _snack(flow.error.isEmpty ? 'Screenshot gagal' : flow.error);
+    }
   }
 
   /// Bubble tool phone terakhir — sumber data Dynamic Island.
@@ -312,8 +354,7 @@ class _ChatScreenState extends State<ChatScreen> {
     );
     if (!mounted || pick == null) return;
     setState(() => _input.text = pick.body);
-    _input.selection =
-        TextSelection.collapsed(offset: _input.text.length);
+    _input.selection = TextSelection.collapsed(offset: _input.text.length);
   }
 
   /// Menu aksi cepat: cari, pustaka prompt, ekspor, model, ukuran teks.
@@ -344,7 +385,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 onTap: () => Navigator.pop(context, s),
                 borderRadius: Ds.brSm,
                 child: Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+                  margin:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                   decoration: BoxDecoration(
@@ -468,6 +510,8 @@ class _ChatScreenState extends State<ChatScreen> {
             onNew: () => widget.onSessionChanged?.call(),
             onMore: _openPalette,
             onStatusTap: _showStatus,
+            model: Api.instance.model,
+            onModelTap: _pickModel,
           ),
           if (_searchOn)
             ChatSearchBar(
@@ -498,43 +542,41 @@ class _ChatScreenState extends State<ChatScreen> {
           Expanded(
             child: Stack(
               children: [
-                bubbles.isEmpty
-                    ? const _EmptyChat()
-                    : ListView.builder(
-                        controller: _scroll,
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: const EdgeInsets.fromLTRB(14, 14, 14, 20),
-                        itemCount: _filtered(bubbles).length,
-                        itemBuilder: (_, i) => _MessageRow(
-                          bubble: _filtered(bubbles)[i],
-                          controller: c,
-                        ),
-                      ),
+                bubbles.isEmpty ? const _EmptyChat() : _buildList(bubbles),
                 if (_showJump)
                   Positioned(
                     right: 14,
                     bottom: 12,
-                    child: InkWell(
-                      onTap: () {
-                        setState(() => _autoScroll = true);
-                        _jumpToBottom(animate: true);
-                      },
-                      child: Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: Ag.panelHi,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Ag.lineHi),
+                    child: Semantics(
+                      button: true,
+                      label: 'Gulir ke bawah',
+                      child: InkWell(
+                        key: const ValueKey('jump-bottom'),
+                        borderRadius: BorderRadius.circular(Ds.rPill),
+                        onTap: () {
+                          setState(() => _autoScroll = true);
+                          _jumpToBottom(animate: true);
+                        },
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: Ag.panelHi,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Ag.lineHi),
+                            boxShadow: Ds.softShadow(y: 3, blur: 12),
+                          ),
+                          child: const Icon(Icons.arrow_downward_rounded,
+                              size: 18, color: Ag.text),
                         ),
-                        child: const Icon(Icons.arrow_downward, size: 16, color: Ag.dim),
                       ),
                     ),
                   ),
               ],
             ),
           ),
+          if (c.busy && bubbles.isNotEmpty)
+            _WorkingBar(startedAt: c.turnStartedAt, steps: c.steps),
           AnimatedBuilder(
             animation: ScreenCaptureFlow.instance,
             builder: (_, __) {
@@ -546,25 +588,84 @@ class _ChatScreenState extends State<ChatScreen> {
               );
             },
           ),
-          if (bubbles.isEmpty)
-            _SuggestionStrip(onPick: (t) {
-              _input.text = t;
-              _send();
-            }),
-          _Composer(
-            controller: _input,
-            chat: c,
-            busy: c.busy,
-            online: c.state == ConnState.online,
-            draft: _draft,
-            onRemoveDraft: (a) => setState(() => _draft.remove(a)),
-            onSend: _send,
-            onStop: c.stop,
-            onAttach: _attach,
-            onCancelUpload: c.cancelUpload,
+          // area bawah: fade halus + saran (saat kosong) + composer kapsul
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Ag.bg.withOpacity(0), Ag.bg],
+                stops: const [0, .35],
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (bubbles.isEmpty)
+                  _SuggestionStrip(onPick: (t) {
+                    _input.text = t;
+                    _send();
+                  }),
+                _Composer(
+                  controller: _input,
+                  chat: c,
+                  busy: c.busy,
+                  online: c.state == ConnState.online,
+                  draft: _draft,
+                  onRemoveDraft: (a) => setState(() => _draft.remove(a)),
+                  onSend: _send,
+                  onStop: c.stop,
+                  onAttach: _attach,
+                  onCancelUpload: c.cancelUpload,
+                ),
+              ],
+            ),
           ),
         ],
       ),
+    );
+  }
+
+  /// Daftar pesan dengan pemisah tanggal (Hari ini / Kemarin / tanggal)
+  /// dan jarak antar-pesan yang lega ala ChatGPT.
+  Widget _buildList(List<Bubble> bubbles) {
+    final shown = _filtered(bubbles);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final rows = <Widget>[];
+    DateTime? lastDay;
+    int lastAgentIdx = -1;
+    for (var i = shown.length - 1; i >= 0; i--) {
+      if (shown[i].kind == BubbleKind.agent && shown[i].text.isNotEmpty) {
+        lastAgentIdx = i;
+        break;
+      }
+    }
+    for (var i = 0; i < shown.length; i++) {
+      final b = shown[i];
+      final ts = b.ts;
+      if (ts != null) {
+        final day = DateTime(ts.year, ts.month, ts.day);
+        if (lastDay == null || day != lastDay) {
+          rows.add(_DateDivider(date: day, today: today));
+          lastDay = day;
+        }
+      }
+      rows.add(_MessageRow(
+        key: ValueKey('msg-$i-${b.kind.name}'),
+        bubble: b,
+        controller: widget.controller,
+        isLastAgent: i == lastAgentIdx,
+        onRegenerate: i == lastAgentIdx ? _regenerate : null,
+        onRetrySend: b.kind == BubbleKind.user ? () => _retrySend(b) : null,
+      ));
+    }
+    return ListView.builder(
+      controller: _scroll,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
+      itemCount: rows.length,
+      itemBuilder: (_, i) => rows[i],
     );
   }
 
@@ -599,7 +700,9 @@ class _ChatScreenState extends State<ChatScreen> {
                   const SizedBox(width: 8),
                   const Text('Status server',
                       style: TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w700, color: Ag.text)),
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: Ag.text)),
                 ],
               ),
               const SizedBox(height: 12),
@@ -638,6 +741,8 @@ class _Header extends StatelessWidget {
     this.onMore,
     this.onStatusTap,
     this.controlling = false,
+    this.model = '',
+    this.onModelTap,
   });
 
   final bool online;
@@ -648,16 +753,19 @@ class _Header extends StatelessWidget {
   final VoidCallback? onMore;
   final VoidCallback? onStatusTap;
   final bool controlling;
+  final String model;
+  final VoidCallback? onModelTap;
 
   @override
   Widget build(BuildContext context) {
     final ready = online && !busy && !controlling;
-    final dotColor = controlling || busy
-        ? Ag.violet
-        : (online ? Ag.sage : Ag.danger);
+    final dotColor =
+        controlling || busy ? Ag.violet : (online ? Ag.sage : Ag.danger);
     final sub = controlling
         ? 'mengontrol layar HP'
-        : (busy ? 'berpikir…' : (online ? 'server siap' : (status.isEmpty ? 'offline' : status)));
+        : (busy
+            ? 'berpikir…'
+            : (online ? 'server siap' : (status.isEmpty ? 'offline' : status)));
 
     return SizedBox(
       height: 56,
@@ -683,66 +791,107 @@ class _Header extends StatelessWidget {
             // ---- tengah: pil status yang bisa diketuk
             Expanded(
               child: Center(
-                child: Semantics(
-                  button: true,
-                  label: 'Status server: $sub',
-                  child: Pressable(
-                    onTap: onStatusTap,
-                    borderRadius: Ds.brPill,
-                    child: Container(
-                      key: const ValueKey('status-pill'),
-                      constraints: const BoxConstraints(maxWidth: 230),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Ag.panel,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Semantics(
+                      button: true,
+                      label: 'Status server: $sub',
+                      child: Pressable(
+                        onTap: onStatusTap,
                         borderRadius: Ds.brPill,
-                        border: Border.all(color: Ag.line, width: 1),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          MyosaAvatar(size: 20, active: busy || controlling),
-                          const SizedBox(width: 7),
-                          const Flexible(
-                            child: Text(
-                              'Myosa AI',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: Ag.text,
-                                letterSpacing: -.1,
+                        child: Container(
+                          key: const ValueKey('status-pill'),
+                          constraints: const BoxConstraints(maxWidth: 230),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Ag.panel,
+                            borderRadius: Ds.brPill,
+                            border: Border.all(color: Ag.line, width: 1),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              MyosaAvatar(
+                                  size: 20, active: busy || controlling),
+                              const SizedBox(width: 7),
+                              const Flexible(
+                                child: Text(
+                                  'Myosa AI',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Ag.text,
+                                    letterSpacing: -.1,
+                                  ),
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 7),
+                              Container(
+                                key: const ValueKey('status-dot'),
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  color: dotColor,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(width: 1, height: 11, color: Ag.lineHi),
+                              const SizedBox(width: 6),
+                              Text(
+                                'L1 normal',
+                                maxLines: 1,
+                                style: TextStyle(
+                                  fontFamily: Ag.mono,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w600,
+                                  color: ready ? Ag.violet : Ag.dim,
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 7),
-                          Container(
-                            key: const ValueKey('status-dot'),
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              color: dotColor,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Container(width: 1, height: 11, color: Ag.lineHi),
-                          const SizedBox(width: 6),
-                          Text(
-                            'L1 normal',
-                            maxLines: 1,
-                            style: TextStyle(
-                              fontFamily: Ag.mono,
-                              fontSize: 9,
-                              fontWeight: FontWeight.w600,
-                              color: ready ? Ag.violet : Ag.dim,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
+                    if (model.isNotEmpty && onModelTap != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: InkWell(
+                          key: const ValueKey('model-chip'),
+                          onTap: onModelTap,
+                          borderRadius: BorderRadius.circular(6),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 1),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.auto_awesome,
+                                    size: 9, color: Ag.dimmer),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    model,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        fontSize: 9.5,
+                                        color: Ag.dimmer,
+                                        letterSpacing: .1),
+                                  ),
+                                ),
+                                const Icon(Icons.expand_more_rounded,
+                                    size: 11, color: Ag.dimmer),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -772,7 +921,8 @@ class _Header extends StatelessWidget {
                   color: Ag.dimmer,
                   tooltip: 'Aksi lain',
                   splashRadius: 20,
-                  constraints: const BoxConstraints(minWidth: 34, minHeight: 44),
+                  constraints:
+                      const BoxConstraints(minWidth: 34, minHeight: 44),
                   padding: EdgeInsets.zero,
                 ),
               ),
@@ -794,7 +944,8 @@ class _EmptyChat extends StatelessWidget {
       builder: (context, c) => SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
         child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: (c.maxHeight - 24).clamp(0, double.infinity)),
+          constraints: BoxConstraints(
+              minHeight: (c.maxHeight - 24).clamp(0, double.infinity)),
           child: const Center(
             child: FadeSlideIn(
               child: Column(
@@ -817,7 +968,8 @@ class _EmptyChat extends StatelessWidget {
                   Text(
                     'Myosa AI bekerja langsung di servermu.\nTanya apa saja, atau pilih saran di bawah.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12.5, color: Ag.dimmer, height: 1.55),
+                    style: TextStyle(
+                        fontSize: 12.5, color: Ag.dimmer, height: 1.55),
                   ),
                 ],
               ),
@@ -893,7 +1045,9 @@ class _SuggestionStrip extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w600, color: Ag.text),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Ag.text),
                     ),
                   ),
                 ],
@@ -906,194 +1060,60 @@ class _SuggestionStrip extends StatelessWidget {
   }
 }
 
-/// Satu baris pesan: user rata kanan, agent rata kiri dengan avatar logo.
+/// Satu baris pesan ala ChatGPT:
+///  * user : balon lembut rata kanan (warna #2B2B33), maks 78% lebar
+///  * agent: teks mengalir rata kiri TANPA balon + avatar logo kecil,
+///           lalu baris aksi (Salin · Bagikan · Putar ulang · Umpan balik)
+///  * tool / approval / error / notice tetap memakai kartu masing-masing.
 class _MessageRow extends StatelessWidget {
-  const _MessageRow({required this.bubble, required this.controller});
+  const _MessageRow({
+    super.key,
+    required this.bubble,
+    required this.controller,
+    this.isLastAgent = false,
+    this.onRegenerate,
+    this.onRetrySend,
+  });
+
   final Bubble bubble;
   final ChatController controller;
+
+  /// Jawaban agent terakhir (boleh diregenerasi).
+  final bool isLastAgent;
+  final VoidCallback? onRegenerate;
+
+  /// Kirim ulang pesan user (dipakai aksi "Putar ulang").
+  final VoidCallback? onRetrySend;
+
+  /// Ringkasan pemakaian giliran terakhir: "3 langkah · 4,2 dtk".
+  String get _summary {
+    final st = controller.steps;
+    final el = controller.elapsed;
+    if (st <= 0 && el <= 0) return '';
+    final parts = <String>[];
+    if (st > 0) parts.add('$st langkah');
+    if (el > 0) parts.add('${el.toStringAsFixed(1).replaceAll('.', ',')} dtk');
+    return parts.join(' · ');
+  }
 
   @override
   Widget build(BuildContext context) {
     switch (bubble.kind) {
       case BubbleKind.user:
-        final atts = bubble.attachments;
-        final failed = atts.any((a) =>
-            a.status == UploadStatus.failed || a.status == UploadStatus.cancelled);
-        final uploadingNow = atts.any((a) => a.busy);
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              Flexible(
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 520),
-                  padding: const EdgeInsets.fromLTRB(13, 10, 13, 10),
-                  decoration: const BoxDecoration(
-                    color: Ag.bubbleUser,
-                    borderRadius: BorderRadius.only(
-                      topLeft: Radius.circular(18),
-                      topRight: Radius.circular(18),
-                      bottomLeft: Radius.circular(18),
-                      bottomRight: Radius.circular(5),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (atts.isNotEmpty) AttachmentStrip(items: atts),
-                      if (bubble.text.isNotEmpty)
-                        Text(bubble.text,
-                            style: const TextStyle(
-                                fontSize: 14.5,
-                                height: 1.5,
-                                color: Ag.text,
-                                letterSpacing: -0.1)),
-                      if (uploadingNow)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Row(
-                            children: [
-                              SizedBox(
-                                width: 12,
-                                height: 12,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 1.6,
-                                  color: Ag.violet,
-                                  value: atts.isEmpty
-                                      ? null
-                                      : atts
-                                          .map((a) => a.progress)
-                                          .reduce((x, y) => x < y ? x : y),
-                                ),
-                              ),
-                              const SizedBox(width: 7),
-                              const Text('Mengunggah…',
-                                  style: TextStyle(fontSize: 10.5, color: Ag.dimmer)),
-                              const Spacer(),
-                              InkWell(
-                                onTap: controller.cancelUpload,
-                                child: const Text('Batal',
-                                    style: TextStyle(fontSize: 10.5, color: Ag.danger)),
-                              ),
-                            ],
-                          ),
-                        ),
-                      if (failed)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.error_outline, size: 13, color: Ag.danger),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  atts.firstWhere((a) => a.error.isNotEmpty,
-                                          orElse: () => atts.first)
-                                      .error,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style:
-                                      const TextStyle(fontSize: 10.5, color: Ag.danger),
-                                ),
-                              ),
-                              InkWell(
-                                onTap: () => controller.retry(bubble),
-                                child: const Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: 4),
-                                  child: Text('Coba lagi',
-                                      style:
-                                          TextStyle(fontSize: 10.5, color: Ag.violet)),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-
+        return _userBubble();
       case BubbleKind.agent:
-        final empty = bubble.text.isEmpty && bubble.attachments.isEmpty;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 26,
-                height: 26,
-                margin: const EdgeInsets.only(top: 2, right: 8),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: Ag.panel,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Ag.line),
-                ),
-                child: Image.asset('assets/img/myosa_logo.png',
-                    width: 16, filterQuality: FilterQuality.medium),
-              ),
-              Flexible(
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 560),
-                  padding: empty
-                      ? const EdgeInsets.fromLTRB(12, 10, 12, 10)
-                      : const EdgeInsets.fromLTRB(13, 10, 13, 8),
-                  decoration: const BoxDecoration(
-                    color: Ag.bubbleAgent,
-                    borderRadius: BorderRadius.only(
-                      topLeft: Radius.circular(5),
-                      topRight: Radius.circular(18),
-                      bottomLeft: Radius.circular(18),
-                      bottomRight: Radius.circular(18),
-                    ),
-                  ),
-                  child: empty
-                      ? const _ThinkingDots()
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (bubble.attachments.isNotEmpty)
-                              AttachmentStrip(items: bubble.attachments),
-                            if (bubble.text.isNotEmpty) MarkdownView(bubble.text),
-                            if (bubble.pending && bubble.text.isNotEmpty)
-                              const Padding(
-                                padding: EdgeInsets.only(top: 2),
-                                child: _BlinkingCursor(),
-                              ),
-                            if (!bubble.pending && bubble.text.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: _MsgActions(text: bubble.text),
-                              ),
-                          ],
-                        ),
-                ),
-              ),
-              const SizedBox(width: 26),
-            ],
-          ),
-        );
-
+        return _agentBlock();
       case BubbleKind.tool:
         return CommandCard(bubble: bubble);
-
       case BubbleKind.approval:
         return _ApprovalCard(bubble: bubble, controller: controller);
-
       case BubbleKind.error:
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: Ag.danger.withOpacity(.09),
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(color: Ag.danger.withOpacity(.45)),
           ),
           child: Row(
@@ -1103,12 +1123,12 @@ class _MessageRow extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(bubble.text,
-                    style: const TextStyle(fontSize: 12.5, color: Ag.danger, height: 1.4)),
+                    style: const TextStyle(
+                        fontSize: 12.5, color: Ag.danger, height: 1.4)),
               ),
             ],
           ),
         );
-
       case BubbleKind.notice:
         return Padding(
           padding: const EdgeInsets.only(bottom: 12),
@@ -1119,6 +1139,228 @@ class _MessageRow extends StatelessWidget {
           ),
         );
     }
+  }
+
+  // ------------------------------------------------------------------ user
+  Widget _userBubble() {
+    final atts = bubble.attachments;
+    final failed = atts.any((a) =>
+        a.status == UploadStatus.failed || a.status == UploadStatus.cancelled);
+    final uploadingNow = atts.any((a) => a.busy);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18, top: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: LayoutBuilder(
+              builder: (context, c) {
+                final maxW = MediaQuery.of(context).size.width * .80;
+                return GestureDetector(
+                  onLongPress: bubble.text.isEmpty
+                      ? null
+                      : () async {
+                          await Clipboard.setData(
+                              ClipboardData(text: bubble.text));
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Pesan disalin'),
+                                duration: Duration(milliseconds: 900),
+                              ),
+                            );
+                          }
+                        },
+                  child: Container(
+                    constraints: BoxConstraints(maxWidth: maxW),
+                    padding: const EdgeInsets.fromLTRB(15, 10, 15, 11),
+                    decoration: const BoxDecoration(
+                      color: Ag.bubbleUser,
+                      borderRadius: BorderRadius.only(
+                        topLeft: Radius.circular(20),
+                        topRight: Radius.circular(20),
+                        bottomLeft: Radius.circular(20),
+                        bottomRight: Radius.circular(6),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (atts.isNotEmpty) AttachmentStrip(items: atts),
+                        if (bubble.text.isNotEmpty)
+                          Text(bubble.text,
+                              style: const TextStyle(
+                                  fontSize: 14.5,
+                                  height: 1.5,
+                                  color: Ag.text,
+                                  letterSpacing: -0.1)),
+                        if (uploadingNow)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.6,
+                                    color: Ag.violet,
+                                    value: atts.isEmpty
+                                        ? null
+                                        : atts
+                                            .map((a) => a.progress)
+                                            .reduce((x, y) => x < y ? x : y),
+                                  ),
+                                ),
+                                const SizedBox(width: 7),
+                                const Text('Mengunggah…',
+                                    style: TextStyle(
+                                        fontSize: 10.5, color: Ag.dimmer)),
+                                const Spacer(),
+                                InkWell(
+                                  onTap: controller.cancelUpload,
+                                  child: const Text('Batal',
+                                      style: TextStyle(
+                                          fontSize: 10.5, color: Ag.danger)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (failed)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.error_outline,
+                                    size: 13, color: Ag.danger),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    atts
+                                        .firstWhere((a) => a.error.isNotEmpty,
+                                            orElse: () => atts.first)
+                                        .error,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        fontSize: 10.5, color: Ag.danger),
+                                  ),
+                                ),
+                                InkWell(
+                                  onTap: () => controller.retry(bubble),
+                                  child: const Padding(
+                                    padding:
+                                        EdgeInsets.symmetric(horizontal: 4),
+                                    child: Text('Coba lagi',
+                                        style: TextStyle(
+                                            fontSize: 10.5, color: Ag.violet)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          if (onRetrySend != null && !bubble.pending)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, right: 2),
+              child: InkWell(
+                onTap: onRetrySend,
+                borderRadius: BorderRadius.circular(8),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.refresh_rounded, size: 13, color: Ag.dimmer),
+                      SizedBox(width: 4),
+                      Text('Putar ulang',
+                          style: TextStyle(fontSize: 10.5, color: Ag.dimmer)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ----------------------------------------------------------------- agent
+  Widget _agentBlock() {
+    final empty = bubble.text.isEmpty && bubble.attachments.isEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // avatar kecil di kiri (seperti ikon ChatGPT/Gemini)
+          Container(
+            width: 26,
+            height: 26,
+            margin: const EdgeInsets.only(top: 1, right: 10),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Ag.panel,
+              shape: BoxShape.circle,
+              border: Border.all(color: Ag.line),
+            ),
+            child: Image.asset('assets/img/myosa_logo.png',
+                width: 15, filterQuality: FilterQuality.medium),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (empty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 3),
+                    child: _ThinkingDots(),
+                  )
+                else ...[
+                  if (bubble.attachments.isNotEmpty)
+                    AttachmentStrip(items: bubble.attachments),
+                  if (bubble.text.isNotEmpty) MarkdownView(bubble.text),
+                  if (bubble.pending && bubble.text.isNotEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 2),
+                      child: _BlinkingCursor(),
+                    ),
+                  if (!bubble.pending && bubble.text.isNotEmpty) ...[
+                    if (isLastAgent && _summary.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(_summary,
+                            style: const TextStyle(
+                                fontFamily: Ag.mono,
+                                fontSize: 9.5,
+                                color: Ag.dimmer)),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: _MsgActions(
+                        text: bubble.text,
+                        showRegenerate: isLastAgent && onRegenerate != null,
+                        onRegenerate: onRegenerate,
+                      ),
+                    ),
+                  ],
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -1152,7 +1394,8 @@ class _ThinkingDotsState extends State<_ThinkingDots>
             const Text('Myosa is thinking',
                 style: TextStyle(fontSize: 12, color: Ag.dimmer)),
             const SizedBox(width: 4),
-            Text('.' * n, style: const TextStyle(fontSize: 12, color: Ag.violet)),
+            Text('.' * n,
+                style: const TextStyle(fontSize: 12, color: Ag.violet)),
           ],
         );
       },
@@ -1224,7 +1467,9 @@ class _ToolRowState extends State<_ToolRow> {
                                   strokeWidth: 1.6, color: tone),
                             )
                           : Icon(
-                              b.ok ? Icons.check_rounded : Icons.priority_high_rounded,
+                              b.ok
+                                  ? Icons.check_rounded
+                                  : Icons.priority_high_rounded,
                               size: 13,
                               color: tone,
                             ),
@@ -1334,14 +1579,20 @@ class _ApprovalCardState extends State<_ApprovalCard> {
         children: [
           Row(
             children: [
-              Icon(b.pending ? Icons.shield_outlined : Icons.check_circle_outline,
-                  size: 15, color: color),
+              Icon(
+                  b.pending
+                      ? Icons.shield_outlined
+                      : Icons.check_circle_outline,
+                  size: 15,
+                  color: color),
               const SizedBox(width: 7),
               Expanded(
                 child: Text(
                   b.pending ? 'Butuh izin: ${b.tool}' : b.text,
                   style: TextStyle(
-                      fontSize: 12.5, fontWeight: FontWeight.w600, color: color),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: color),
                 ),
               ),
               Tag(b.risk.toUpperCase(), color: color),
@@ -1361,7 +1612,10 @@ class _ApprovalCardState extends State<_ApprovalCard> {
                   maxLines: _diffOpen ? 40 : 3,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                      fontFamily: Ag.mono, fontSize: 11, color: Ag.text, height: 1.45)),
+                      fontFamily: Ag.mono,
+                      fontSize: 11,
+                      color: Ag.text,
+                      height: 1.45)),
             ),
             InkWell(
               onTap: () => setState(() => _diffOpen = !_diffOpen),
@@ -1398,7 +1652,8 @@ class _ApprovalCardState extends State<_ApprovalCard> {
             ),
             const SizedBox(height: 4),
             InkWell(
-              onTap: () => widget.controller.approve(b.approvalId, true, always: true),
+              onTap: () =>
+                  widget.controller.approve(b.approvalId, true, always: true),
               child: const Padding(
                 padding: EdgeInsets.symmetric(vertical: 3),
                 child: Text('Selalu izinkan tool ini',
@@ -1462,8 +1717,8 @@ class _ComposerState extends State<_Composer> {
   }
 
   void _watch() {
-    final has = widget.controller.text.trim().isNotEmpty ||
-        widget.draft.isNotEmpty;
+    final has =
+        widget.controller.text.trim().isNotEmpty || widget.draft.isNotEmpty;
     if (has != _hasText) setState(() => _hasText = has);
   }
 
@@ -1518,7 +1773,8 @@ class _ComposerState extends State<_Composer> {
                         color: Ag.dim,
                         tooltip: 'Lampiran (galeri, kamera, screenshot)',
                         splashRadius: 18,
-                        constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+                        constraints:
+                            const BoxConstraints(minWidth: 38, minHeight: 38),
                         padding: EdgeInsets.zero,
                       ),
                     ),
@@ -1620,10 +1876,17 @@ class _SendBtn extends StatelessWidget {
   }
 }
 
-/// Aksi di bawah jawaban agent: salin teks atau bagikan ke aplikasi lain.
+/// Baris aksi di bawah jawaban agent (ala ChatGPT/Gemini):
+/// Salin · Bagikan · Putar ulang (jawaban terakhir) · Umpan balik 👍/👎.
 class _MsgActions extends StatefulWidget {
-  const _MsgActions({required this.text});
+  const _MsgActions({
+    required this.text,
+    this.showRegenerate = false,
+    this.onRegenerate,
+  });
   final String text;
+  final bool showRegenerate;
+  final VoidCallback? onRegenerate;
 
   @override
   State<_MsgActions> createState() => _MsgActionsState();
@@ -1631,6 +1894,7 @@ class _MsgActions extends StatefulWidget {
 
 class _MsgActionsState extends State<_MsgActions> {
   bool _copied = false;
+  int _feedback = 0; // 0 belum, 1 suka, -1 tidak suka
 
   Future<void> _copy() async {
     await Clipboard.setData(ClipboardData(text: widget.text));
@@ -1654,20 +1918,34 @@ class _MsgActionsState extends State<_MsgActions> {
     }
   }
 
-  Widget _btn(IconData icon, String label, VoidCallback onTap, {Color? color}) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(5),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: color ?? Ag.dimmer),
-            const SizedBox(width: 5),
-            Text(label,
-                style: TextStyle(fontSize: 10.5, color: color ?? Ag.dimmer)),
-          ],
+  void _vote(int v) {
+    setState(() => _feedback = _feedback == v ? 0 : v);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(_feedback == 1
+          ? 'Terima kasih, umpan balik positif dicatat'
+          : _feedback == -1
+              ? 'Terima kasih, umpan balik dicatat'
+              : 'Umpan balik dibatalkan'),
+      duration: const Duration(milliseconds: 1100),
+    ));
+  }
+
+  Widget _iconBtn(
+    IconData icon,
+    String tooltip,
+    VoidCallback onTap, {
+    Color? color,
+    bool active = false,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: Icon(icon,
+              size: 16, color: active ? Ag.violet : (color ?? Ag.dimmer)),
         ),
       ),
     );
@@ -1675,16 +1953,27 @@ class _MsgActionsState extends State<_MsgActions> {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Wrap(
+      spacing: 2,
+      runSpacing: 2,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        _btn(
+        _iconBtn(
           _copied ? Icons.check_rounded : Icons.copy_rounded,
           _copied ? 'Tersalin' : 'Salin',
           _copy,
           color: _copied ? Ag.sage : null,
         ),
-        const SizedBox(width: 4),
-        _btn(Icons.ios_share_rounded, 'Bagikan', _share),
+        _iconBtn(Icons.ios_share_rounded, 'Bagikan', _share),
+        if (widget.showRegenerate && widget.onRegenerate != null)
+          _iconBtn(Icons.refresh_rounded, 'Putar ulang jawaban',
+              widget.onRegenerate!),
+        _iconBtn(
+            Icons.thumb_up_alt_outlined, 'Jawaban membantu', () => _vote(1),
+            active: _feedback == 1),
+        _iconBtn(Icons.thumb_down_alt_outlined, 'Jawaban kurang tepat',
+            () => _vote(-1),
+            active: _feedback == -1),
       ],
     );
   }
@@ -1720,6 +2009,127 @@ class _BlinkingCursorState extends State<_BlinkingCursor>
         decoration: BoxDecoration(
           color: Ag.violet,
           borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+    );
+  }
+}
+
+/// Indikator kerja di atas composer ala ChatGPT/Gemini:
+/// spinner halus + "Myosa sedang berpikir… 3 dtk" selama agent bekerja.
+class _WorkingBar extends StatefulWidget {
+  const _WorkingBar({this.startedAt, this.steps = 0});
+  final DateTime? startedAt;
+  final int steps;
+
+  @override
+  State<_WorkingBar> createState() => _WorkingBarState();
+}
+
+class _WorkingBarState extends State<_WorkingBar> {
+  Timer? _t;
+  int _secs = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _secs = _elapsed();
+    _t = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _secs = _elapsed());
+    });
+  }
+
+  int _elapsed() {
+    final s = widget.startedAt;
+    if (s == null) return 0;
+    return DateTime.now().difference(s).inSeconds;
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = widget.steps > 0
+        ? 'Myosa sedang bekerja · ${widget.steps} langkah'
+        : 'Myosa sedang berpikir…';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 12,
+            height: 12,
+            child: CircularProgressIndicator(
+                strokeWidth: 1.8, color: Ag.violet.withOpacity(.9)),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11.5, color: Ag.dim),
+            ),
+          ),
+          if (_secs > 0)
+            Text('${_secs}s',
+                style: const TextStyle(
+                    fontFamily: Ag.mono, fontSize: 10, color: Ag.dimmer)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Pemisah tanggal di antara pesan: "Hari ini", "Kemarin", atau tanggal.
+class _DateDivider extends StatelessWidget {
+  const _DateDivider({required this.date, required this.today});
+  final DateTime date;
+  final DateTime today;
+
+  static const _bulan = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
+
+  String get label {
+    final d = today.difference(date).inDays;
+    if (d == 0) return 'Hari ini';
+    if (d == 1) return 'Kemarin';
+    return '${date.day} ${_bulan[date.month - 1]} ${date.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 14),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          decoration: BoxDecoration(
+            color: Ag.panel,
+            borderRadius: Ds.brPill,
+            border: Border.all(color: Ag.line),
+          ),
+          child: Text(
+            label,
+            style: const TextStyle(
+                fontSize: 10, fontWeight: FontWeight.w600, color: Ag.dimmer),
+          ),
         ),
       ),
     );

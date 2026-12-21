@@ -22,6 +22,12 @@ class ChatController extends ChangeNotifier {
   int steps = 0;
   double elapsed = 0;
 
+  /// Waktu selesai giliran terakhir (dipakai ringkasan "selesai dalam …").
+  DateTime? lastDoneAt;
+
+  /// Pesan yang sedang dikirim (untuk indikator "berpikir" + timer).
+  DateTime? turnStartedAt;
+
   /// Event lampiran terakhir dari server (dipakai UI untuk notifikasi).
   Map<String, dynamic>? lastAttachmentEvent;
 
@@ -105,15 +111,18 @@ class ChatController extends ChangeNotifier {
       case 'user_ack':
         busy = true;
         steps = 0;
+        turnStartedAt = DateTime.now();
         notifyListeners();
         break;
       case 'delta':
         busy = true;
         final t = data['text'] as String? ?? '';
-        if (bubbles.isNotEmpty && bubbles.last.kind == BubbleKind.agent && !bubbles.last.pending) {
+        if (bubbles.isNotEmpty &&
+            bubbles.last.kind == BubbleKind.agent &&
+            !bubbles.last.pending) {
           bubbles.last.text += t;
         } else {
-          bubbles.add(Bubble(kind: BubbleKind.agent, text: t));
+          bubbles.add(Bubble(kind: BubbleKind.agent, text: t, ts: DateTime.now()));
         }
         notifyListeners();
         break;
@@ -168,6 +177,7 @@ class ChatController extends ChangeNotifier {
         busy = false;
         steps = (data['steps'] as num?)?.toInt() ?? 0;
         elapsed = (data['elapsed'] as num?)?.toDouble() ?? 0;
+        lastDoneAt = DateTime.now();
         // Beri tahu pengguna bahwa jawaban siap (notifikasi lokal).
         NotifService.instance.turnDone(steps: steps, elapsed: elapsed);
         NotifService.instance.cancelControl();
@@ -265,6 +275,7 @@ class ChatController extends ChangeNotifier {
       text: text.trim(),
       attachments: list,
       pending: list.isNotEmpty,
+      ts: DateTime.now(),
     );
     _add(bubble);
 

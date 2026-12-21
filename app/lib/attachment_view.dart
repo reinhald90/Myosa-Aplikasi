@@ -231,7 +231,7 @@ class AttachmentStrip extends StatelessWidget {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(14),
                   child: InkWell(
                     onTap: () => _open(ctx, imgs.first),
                     child: AttachmentImage(imgs.first, height: h),
@@ -248,7 +248,7 @@ class AttachmentStrip extends StatelessWidget {
                     .map((a) => SizedBox(
                           width: (w - 4) / 2,
                           child: ClipRRect(
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: BorderRadius.circular(14),
                             child: InkWell(
                               onTap: () => _open(ctx, a),
                               child: AttachmentImage(a, height: (w - 4) / 2 * .7),
