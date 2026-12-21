@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'agent_models.dart';
 import 'api.dart';
+import 'chat_mode.dart';
 import 'notif_service.dart';
 import 'features_api.dart';
 import 'theme.dart';
@@ -43,6 +44,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
     try {
       await AgentSettings.instance.load(sessionId: Api.instance.cfg.sessionId);
+      await ChatModeStore.instance.load();
       final d = await Api.instance.get('/api/doctor');
       final s = await Api.instance.get('/api/shield');
       final n = await Api.instance.get('/api/notes', {'limit': '10'});
@@ -123,6 +125,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
       children: [
+        Panel(
+          key: const ValueKey('chat-mode-panel'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionLabel('tampilan percakapan', icon: Icons.chat_bubble_outline),
+              AnimatedBuilder(
+                animation: ChatModeStore.instance,
+                builder: (_, __) {
+                  final cur = ChatModeStore.instance.mode;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: ChatMode.values
+                            .map((m) => _seg(m.label, cur == m,
+                                () => ChatModeStore.instance.set(m)))
+                            .toList(),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(cur.desc,
+                          style: const TextStyle(fontSize: 11, color: Ag.dimmer)),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
         Panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

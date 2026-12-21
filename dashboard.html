@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Dashboard kesehatan server Myosa — disk, memori, layanan.">
+<title>Myosa · Status Server</title>
+<style>
+  /* ============ Design tokens ============ */
+  :root{
+    --bg:#0b0f16;
+    --bg-soft:#111827;
+    --surface:#151d2b;
+    --surface-2:#1b2537;
+    --border:#26324a;
+    --text:#e8eefc;
+    --text-dim:#93a1bd;
+    --text-faint:#63718c;
+    --accent:#4f8cff;
+    --accent-soft:rgba(79,140,255,.14);
+    --ok:#22c55e;
+    --ok-soft:rgba(34,197,94,.14);
+    --warn:#f59e0b;
+    --warn-soft:rgba(245,158,11,.14);
+    --bad:#ef4444;
+    --bad-soft:rgba(239,68,68,.14);
+    --radius:14px;
+    --radius-sm:9px;
+    --shadow:0 1px 2px rgba(0,0,0,.35), 0 8px 24px -12px rgba(0,0,0,.6);
+    --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    --dur:.22s;
+  }
+
+  *,*::before,*::after{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    margin:0;
+    font-family:var(--font);
+    background:
+      radial-gradient(1000px 500px at 12% -10%, rgba(79,140,255,.10), transparent 60%),
+      radial-gradient(800px 400px at 95% 0%, rgba(34,197,94,.07), transparent 55%),
+      var(--bg);
+    color:var(--text);
+    line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+    padding:24px 16px 56px;
+  }
+
+  .wrap{max-width:1120px;margin:0 auto;}
+
+  /* ============ Header ============ */
+  header.top{
+    display:flex;flex-wrap:wrap;gap:14px;align-items:center;
+    justify-content:space-between;margin-bottom:22px;
+  }
+  .brand{display:flex;align-items:center;gap:12px;min-width:0;}
+  .logo{
+    width:42px;height:42px;border-radius:12px;flex:0 0 auto;
+    background:linear-gradient(140deg,var(--accent),#7c5cff);
+    display:grid;place-items:center;font-weight:800;font-size:17px;
+    color:#fff;box-shadow:0 6px 18px -6px rgba(79,140,255,.7);
+  }
+  .brand h1{font-size:1.15rem;margin:0;letter-spacing:-.01em;}
+  .brand p{margin:2px 0 0;font-size:.78rem;color:var(--text-faint);font-family:var(--mono);}
+
+  .top-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+
+  .pill{
+    display:inline-flex;align-items:center;gap:7px;
+    padding:6px 12px;border-radius:999px;font-size:.78rem;font-weight:600;
+    border:1px solid var(--border);background:var(--surface);
+    white-space:nowrap;
+  }
+  .pill .dot{width:8px;height:8px;border-radius:50%;background:var(--text-faint);}
+  .pill.ok{color:var(--ok);border-color:rgba(34,197,94,.35);background:var(--ok-soft);}
+  .pill.ok .dot{background:var(--ok);box-shadow:0 0 0 4px rgba(34,197,94,.16);}
+  .pill.warn{color:var(--warn);border-color:rgba(245,158,11,.35);background:var(--warn-soft);}
+  .pill.warn .dot{background:var(--warn);box-shadow:0 0 0 4px rgba(245,158,11,.16);}
+  .pill.bad{color:var(--bad);border-color:rgba(239,68,68,.35);background:var(--bad-soft);}
+  .pill.bad .dot{background:var(--bad);box-shadow:0 0 0 4px rgba(239,68,68,.16);}
+
+  button{
+    font:inherit;cursor:pointer;border-radius:var(--radius-sm);
+    border:1px solid var(--border);background:var(--surface-2);
+    color:var(--text);padding:9px 15px;font-size:.84rem;font-weight:600;
+    transition:background var(--dur),border-color var(--dur),transform .1s;
+  }
+  button:hover:not(:disabled){background:#233049;border-color:#33415f;}
+  button:active:not(:disabled){transform:translateY(1px);}
+  button:disabled{opacity:.5;cursor:not-allowed;}
+  button.primary{
+    background:linear-gradient(140deg,var(--accent),#6b7cff);
+    border-color:transparent;color:#fff;
+    box-shadow:0 6px 18px -8px rgba(79,140,255,.9);
+  }
+  button.primary:hover:not(:disabled){filter:brightness(1.08);background:linear-gradient(140deg,var(--accent),#6b7cff);}
+  button:focus-visible, .card:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+
+  /* ============ Grid ============ */
+  .grid{display:grid;gap:14px;}
+  .grid.cols-3{grid-template-columns:repeat(3,minmax(0,1fr));}
+  .grid.cols-2{grid-template-columns:repeat(2,minmax(0,1fr));}
+
+  .card{
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    padding:18px;
+    box-shadow:var(--shadow);
+    min-width:0;
+  }
+  .card h2{
+    font-size:.76rem;margin:0 0 14px;color:var(--text-dim);
+    text-transform:uppercase;letter-spacing:.09em;font-weight:700;
+  }
+
+  /* ============ Metric ============ */
+  .metric-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;}
+  .metric-value{font-size:1.9rem;font-weight:800;letter-spacing:-.02em;line-height:1.1;}
+  .metric-value small{font-size:.9rem;font-weight:600;color:var(--text-dim);}
+  .metric-sub{font-size:.8rem;color:var(--text-faint);margin-top:4px;font-family:var(--mono);}
+
+  .bar{
+    height:9px;border-radius:999px;background:var(--surface-2);
+    overflow:hidden;margin-top:14px;border:1px solid var(--border);
+  }
+  .bar > i{
+    display:block;height:100%;width:0;border-radius:999px;
+    background:linear-gradient(90deg,var(--ok),#4ade80);
+    transition:width .6s cubic-bezier(.22,1,.36,1), background var(--dur);
+  }
+  .bar.warn > i{background:linear-gradient(90deg,var(--warn),#fbbf24);}
+  .bar.bad  > i{background:linear-gradient(90deg,var(--bad),#f87171);}
+
+  /* ============ Services list ============ */
+  .svc-list{list-style:none;margin:0;padding:0;display:grid;gap:9px;}
+  .svc{
+    display:flex;align-items:center;gap:11px;padding:11px 13px;
+    background:var(--surface-2);border:1px solid var(--border);
+    border-radius:var(--radius-sm);
+  }
+  .svc .name{font-family:var(--mono);font-size:.86rem;font-weight:600;flex:1;min-width:0;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .svc .state{font-size:.74rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;}
+  .svc .state.ok{color:var(--ok);} .svc .state.bad{color:var(--bad);} .svc .state.warn{color:var(--warn);}
+  .led{width:9px;height:9px;border-radius:50%;flex:0 0 auto;background:var(--text-faint);}
+  .led.ok{background:var(--ok);box-shadow:0 0 0 4px rgba(34,197,94,.14);}
+  .led.bad{background:var(--bad);box-shadow:0 0 0 4px rgba(239,68,68,.14);}
+  .led.warn{background:var(--warn);box-shadow:0 0 0 4px rgba(245,158,11,.14);}
+
+  /* ============ Table ============ */
+  .table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;}
+  table{width:100%;border-collapse:collapse;font-size:.85rem;min-width:520px;}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--border);}
+  th{
+    font-size:.7rem;text-transform:uppercase;letter-spacing:.08em;
+    color:var(--text-faint);font-weight:700;white-space:nowrap;
+  }
+  tbody tr:last-child td{border-bottom:none;}
+  tbody tr:hover{background:rgba(79,140,255,.05);}
+  td.mono{font-family:var(--mono);}
+  td.num{text-align:right;font-variant-numeric:tabular-nums;font-family:var(--mono);}
+
+  /* ============ Checklist ============ */
+  .check-list{list-style:none;margin:0;padding:0;display:grid;gap:8px;}
+  .check{
+    display:flex;align-items:flex-start;gap:10px;font-size:.86rem;
+    padding:9px 11px;border-radius:var(--radius-sm);
+    background:var(--surface-2);border:1px solid var(--border);
+  }
+  .check .ico{
+    flex:0 0 auto;width:18px;height:18px;border-radius:50%;
+    display:grid;place-items:center;font-size:11px;font-weight:800;margin-top:1px;
+  }
+  .check.ok .ico{background:var(--ok-soft);color:var(--ok);}
+  .check.fail .ico{background:var(--bad-soft);color:var(--bad);}
+  .check .txt{min-width:0;flex:1;}
+  .check .txt b{font-family:var(--mono);font-weight:600;}
+  .check .txt span{display:block;color:var(--text-faint);font-size:.79rem;margin-top:1px;}
+
+  /* ============ Notes / footer ============ */
+  .note{
+    margin-top:14px;padding:13px 15px;border-radius:var(--radius-sm);
+    background:var(--warn-soft);border:1px solid rgba(245,158,11,.3);
+    color:#fcd9a0;font-size:.84rem;
+  }
+  footer{
+    margin-top:26px;text-align:center;font-size:.76rem;color:var(--text-faint);
+    font-family:var(--mono);
+  }
+  .skeleton{
+    background:linear-gradient(90deg,var(--surface-2) 25%,#22304a 37%,var(--surface-2) 63%);
+    background-size:400% 100%;animation:shimmer 1.4s ease-in-out infinite;
+    border-radius:6px;color:transparent!important;
+  }
+  @keyframes shimmer{0%{background-position:100% 0;}100%{background-position:-100% 0;}}
+
+  /* ============ Responsive ============ */
+  @media (max-width:900px){
+    .grid.cols-3{grid-template-columns:repeat(2,minmax(0,1fr));}
+  }
+  @media (max-width:640px){
+    body{padding:18px 12px 44px;}
+    .grid.cols-3,.grid.cols-2{grid-template-columns:1fr;}
+    .metric-value{font-size:1.6rem;}
+    header.top{align-items:flex-start;}
+    .top-actions{width:100%;}
+    .top-actions button{flex:1;}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation-duration:.001ms!important;transition-duration:.001ms!important;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ================= HEADER ================= -->
+  <header class="top">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">M</div>
+      <div>
+        <h1>Status Server</h1>
+        <p id="hostLine">RioHost · Ubuntu 24.04.5 LTS</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="pill ok" id="overallPill"><span class="dot"></span><span id="overallText">Sehat</span></span>
+      <button class="primary" id="refreshBtn" type="button">Muat ulang</button>
+    </div>
+  </header>
+
+  <!-- ================= METRICS ================= -->
+  <section class="grid cols-3" aria-label="Ringkasan metrik">
+    <article class="card">
+      <h2>Disk</h2>
+      <div class="metric-head">
+        <div class="metric-value" id="diskPct">—</div>
+      </div>
+      <div class="metric-sub" id="diskSub">memuat…</div>
+      <div class="bar" id="diskBar"><i></i></div>
+    </article>
+
+    <article class="card">
+      <h2>Memori</h2>
+      <div class="metric-head">
+        <div class="metric-value" id="memPct">—</div>
+      </div>
+      <div class="metric-sub" id="memSub">memuat…</div>
+      <div class="bar" id="memBar"><i></i></div>
+    </article>
+
+    <article class="card">
+      <h2>CPU &amp; Beban</h2>
+      <div class="metric-head">
+        <div class="metric-value" id="cpuVal">—</div>
+      </div>
+      <div class="metric-sub" id="cpuSub">memuat…</div>
+      <div class="bar" id="cpuBar"><i></i></div>
+    </article>
+  </section>
+
+  <!-- ================= SERVICES + CHECKLIST ================= -->
+  <section class="grid cols-2" style="margin-top:14px;">
+    <article class="card">
+      <h2>Layanan</h2>
+      <ul class="svc-list" id="svcList">
+        <li class="svc"><span class="led"></span><span class="name skeleton">memuat</span><span class="state">…</span></li>
+      </ul>
+    </article>
+
+    <article class="card">
+      <h2>Pemeriksaan Kesehatan</h2>
+      <ul class="check-list" id="checkList">
+        <li class="check ok"><span class="ico">✓</span><span class="txt"><b class="skeleton">memuat</b></span></li>
+      </ul>
+      <div class="note" id="noteBox" hidden></div>
+    </article>
+  </section>
+
+  <!-- ================= PORTS ================= -->
+  <section class="card" style="margin-top:14px;">
+    <h2>Port Mendengarkan</h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Port</th>
+            <th>Alamat</th>
+            <th>Proses</th>
+            <th class="num">CPU %</th>
+            <th class="num">RAM (MB)</th>
+          </tr>
+        </thead>
+        <tbody id="portBody">
+          <tr><td colspan="5" style="color:var(--text-faint);">memuat…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer id="footer">Terakhir diperbarui: —</footer>
+</div>
+
+<script>
+"use strict";
+
+/* =====================================================================
+   DATA SUMBER
+   ---------------------------------------------------------------------
+   Ganti SAMPLE_DATA dengan hasil panggilan API nyata, misalnya:
+     const data = await fetch('/api/status').then(r => r.json());
+   lalu teruskan ke render(data).
+   ===================================================================== */
+const SAMPLE_DATA = {
+  host: "RioHost",
+  os: "Ubuntu 24.04.5 LTS",
+  uptime: "5 hari 9 jam 46 menit",
+  load: [0.00, 0.01, 0.08],
+  cpu: { cores: 4, usagePct: 3 },
+  disk: { usedGb: 17, totalGb: 154, mount: "/", device: "/dev/vda1" },
+  memory: { usedMb: 5517, totalMb: 7941, swapMb: 0 },
+  services: [
+    { name: "myosa-backend", state: "ok",   label: "active" },
+    { name: "fail2ban",      state: "ok",   label: "active" },
+    { name: "nginx",         state: "ok",   label: "active" },
+    { name: "docker",        state: "warn", label: "inactive" }
+  ],
+  checks: [
+    { ok: true,  title: "API key provider", note: "terisi" },
+    { ok: true,  title: "Model dipilih",    note: "deepseek-v4-1-flash" },
+    { ok: true,  title: "Disk",             note: "terpakai 11%" },
+    { ok: true,  title: "Memori",           note: "5517/7941 MB" },
+    { ok: true,  title: "Backend",          note: "active" },
+    { ok: true,  title: "fail2ban",         note: "active" },
+    { ok: false, title: "Alat uvicorn",     note: "tidak ditemukan di PATH global" }
+  ],
+  ports: [
+    { port: 22,    addr: "0.0.0.0",   proc: "sshd",        cpu: 0.0, mem: 12 },
+    { port: 80,    addr: "0.0.0.0",   proc: "nginx",       cpu: 0.1, mem: 24 },
+    { port: 443,   addr: "0.0.0.0",   proc: "nginx",       cpu: 0.1, mem: 26 },
+    { port: 8000,  addr: "127.0.0.1", proc: "uvicorn",     cpu: 0.2, mem: 89 },
+    { port: 8765,  addr: "0.0.0.0",   proc: "myosa_browser_ui.py", cpu: 0.0, mem: 38 },
+    { port: 6080,  addr: "127.0.0.1", proc: "websockify",  cpu: 0.0, mem: 33 }
+  ],
+  note: "Alat uvicorn tidak ditemukan di PATH global, tetapi backend berjalan dari dalam venv. Tidak ada swap; proses Java memakai ~3.9 GB RAM — pertimbangkan menambah swap."
+};
+
+/* ===================== UTIL ===================== */
+const $ = (id) => document.getElementById(id);
+
+/** Tentukan tingkat keparahan dari persentase. */
+function severity(pct, warnAt = 70, badAt = 90) {
+  if (pct >= badAt) return "bad";
+  if (pct >= warnAt) return "warn";
+  return "ok";
+}
+
+/** Format angka ringkas. */
+function fmt(n, digits = 1) {
+  return Number(n).toLocaleString("id-ID", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits
+  });
+}
+
+/** Set isi bar + kelas warnanya. */
+function setBar(el, pct) {
+  const p = Math.max(0, Math.min(100, pct));
+  el.querySelector("i").style.width = p + "%";
+  el.classList.remove("warn", "bad");
+  const sev = severity(p);
+  if (sev !== "ok") el.classList.add(sev);
+}
+
+/* ===================== RENDER ===================== */
+function render(d) {
+  /* --- Header --- */
+  $("hostLine").textContent = `${d.host} · ${d.os}`;
+
+  /* --- Disk --- */
+  const diskPct = (d.disk.usedGb / d.disk.totalGb) * 100;
+  $("diskPct").innerHTML = `${fmt(diskPct, 0)}<small>%</small>`;
+  $("diskSub").textContent =
+    `${fmt(d.disk.usedGb, 0)} GB / ${fmt(d.disk.totalGb, 0)} GB · ${d.disk.device} → ${d.disk.mount}`;
+  setBar($("diskBar"), diskPct);
+
+  /* --- Memori --- */
+  const memPct = (d.memory.usedMb / d.memory.totalMb) * 100;
+  $("memPct").innerHTML = `${fmt(memPct, 0)}<small>%</small>`;
+  $("memSub").textContent =
+    `${fmt(d.memory.usedMb, 0)} / ${fmt(d.memory.totalMb, 0)} MB · swap ${fmt(d.memory.swapMb, 0)} MB`;
+  setBar($("memBar"), memPct);
+
+  /* --- CPU --- */
+  $("cpuVal").innerHTML = `${fmt(d.cpu.usagePct, 0)}<small>%</small>`;
+  $("cpuSub").textContent =
+    `${d.cpu.cores} core · load ${d.load.map((x) => fmt(x, 2)).join(" / ")}`;
+  setBar($("cpuBar"), d.cpu.usagePct);
+
+  /* --- Layanan --- */
+  const svcList = $("svcList");
+  svcList.innerHTML = "";
+  for (const s of d.services) {
+    const li = document.createElement("li");
+    li.className = "svc";
+    li.innerHTML = `
+      <span class="led ${s.state}" aria-hidden="true"></span>
+      <span class="name">${escapeHtml(s.name)}</span>
+      <span class="state ${s.state}">${escapeHtml(s.label)}</span>`;
+    svcList.appendChild(li);
+  }
+
+  /* --- Checklist --- */
+  const checkList = $("checkList");
+  checkList.innerHTML = "";
+  for (const c of d.checks) {
+    const li = document.createElement("li");
+    li.className = "check " + (c.ok ? "ok" : "fail");
+    li.innerHTML = `
+      <span class="ico" aria-hidden="true">${c.ok ? "✓" : "!"}</span>
+      <span class="txt"><b>${escapeHtml(c.title)}</b><span>${escapeHtml(c.note || "")}</span></span>`;
+    checkList.appendChild(li);
+  }
+
+  /* --- Catatan --- */
+  const noteBox = $("noteBox");
+  if (d.note) {
+    noteBox.textContent = d.note;
+    noteBox.hidden = false;
+  } else {
+    noteBox.hidden = true;
+  }
+
+  /* --- Tabel port --- */
+  const body = $("portBody");
+  body.innerHTML = "";
+  if (!d.ports || d.ports.length === 0) {
+    body.innerHTML = `<tr><td colspan="5" style="color:var(--text-faint);">Tidak ada port terbuka.</td></tr>`;
+  } else {
+    for (const p of d.ports) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td class="mono">${p.port}</td>
+        <td class="mono">${escapeHtml(p.addr)}</td>
+        <td class="mono">${escapeHtml(p.proc)}</td>
+        <td class="num">${fmt(p.cpu, 1)}</td>
+        <td class="num">${fmt(p.mem, 0)}</td>`;
+      body.appendChild(tr);
+    }
+  }
+
+  /* --- Status keseluruhan --- */
+  const failed = d.checks.filter((c) => !c.ok).length;
+  const pill = $("overallPill");
+  const text = $("overallText");
+  pill.classList.remove("ok", "warn", "bad");
+  if (failed === 0) {
+    pill.classList.add("ok");
+    text.textContent = `Sehat · ${d.checks.length}/${d.checks.length} lulus`;
+  } else if (failed <= 2) {
+    pill.classList.add("warn");
+    text.textContent = `Perhatian · ${failed} gagal`;
+  } else {
+    pill.classList.add("bad");
+    text.textContent = `Bermasalah · ${failed} gagal`;
+  }
+
+  /* --- Footer --- */
+  const now = new Date();
+  $("footer").textContent =
+    `Terakhir diperbarui: ${now.toLocaleString("id-ID")} · uptime ${d.uptime}`;
+}
+
+/** Cegah injeksi HTML dari data. */
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[ch]));
+}
+
+/* ===================== MUAT DATA ===================== */
+async function loadData() {
+  const btn = $("refreshBtn");
+  btn.disabled = true;
+  btn.textContent = "Memuat…";
+
+  try {
+    // Untuk API nyata, ganti baris di bawah ini:
+    // const data = await fetch("/api/status").then(r => r.json());
+    const data = await new Promise((resolve) => setTimeout(() => resolve(SAMPLE_DATA), 350));
+    render(data);
+  } catch (err) {
+    $("overallPill").className = "pill bad";
+    $("overallText").textContent = "Gagal memuat";
+    $("noteBox").hidden = false;
+    $("noteBox").textContent = "Gagal mengambil data: " + err.message;
+    console.error(err);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Muat ulang";
+  }
+}
+
+/* ===================== INISIALISASI ===================== */
+$("refreshBtn").addEventListener("click", loadData);
+loadData();
+
+// Muat ulang otomatis tiap 60 detik (opsional; hapus jika tidak diinginkan).
+setInterval(() => { if (!document.hidden) loadData(); }, 60000);
+</script>
+</body>
+</html>

@@ -6,6 +6,7 @@ import 'agent_screen.dart';
 import 'about_screen.dart';
 import 'api.dart';
 import 'chat_controller.dart';
+import 'chat_mode.dart';
 import 'chat_history_screen.dart';
 import 'chat_screen.dart';
 import 'device_screen.dart';
@@ -108,6 +109,7 @@ class _RootShellState extends State<RootShell> {
   Future<void> _init() async {
     setState(() => _memuat = 'Memuat pengaturan…');
     await Api.instance.load();
+    await ChatModeStore.instance.load();
     await FailoverManager.instance.load();
     await SecondaryBackend.instance.load();
 
