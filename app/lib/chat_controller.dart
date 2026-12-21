@@ -114,6 +114,9 @@ class ChatController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Tambah bubble dari luar (mis. hasil perintah garis miring /slash).
+  void addBubble(Bubble b) => _add(b);
+
   void _setState(ConnState s, String text) {
     state = s;
     statusText = text;

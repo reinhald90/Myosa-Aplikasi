@@ -8,6 +8,7 @@ import 'api.dart';
 import 'attachment_model.dart';
 import 'attachment_view.dart';
 import 'chat_controller.dart';
+import 'slash_commands.dart';
 import 'chat_search_bar.dart';
 import 'command_card.dart';
 import 'command_palette.dart';
@@ -51,6 +52,7 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _input = TextEditingController();
+  List<SlashCommand> _slashSaran = const [];
   final _scroll = ScrollController();
   bool _autoScroll = true;
   bool _showJump = false;
@@ -123,9 +125,49 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
-  void _send() {
+  Future<void> _send() async {
     final t = _input.text;
     if (t.trim().isEmpty && _draft.isEmpty) return;
+    // Perintah garis miring (/help, /model, /mode, /mcp, ...) dijalankan lokal
+    // tanpa dikirim ke model, mirip Claude Code / ChatGPT.
+    if (t.trim().startsWith('/') && _draft.isEmpty) {
+      _input.clear();
+      setState(() => _slashSaran = const []);
+      final r = await runSlashCommand(t);
+      if (!mounted || r == null) return;
+      if (r.body == '__SEND__') {
+        widget.controller.send(t.trim());
+        _jumpToBottom(animate: true);
+        return;
+      }
+      if (r.body == '__MODEL_PICKER__') {
+        await _pickModel();
+        return;
+      }
+      if (r.body.startsWith('__UI:')) {
+        final which = r.body.substring(5);
+        switch (which) {
+          case 'export':
+            await _exportChat();
+          case 'prompts':
+            await _openPrompts();
+          case 'clear':
+            widget.controller.reset();
+          case 'new':
+            widget.controller.reset();
+        }
+        return;
+      }
+      widget.controller.addBubble(Bubble(
+        kind: BubbleKind.tool,
+        tool: r.title,
+        output: r.body,
+        ok: r.ok,
+        ts: DateTime.now(),
+      ));
+      _jumpToBottom(animate: true);
+      return;
+    }
     widget.controller.send(t, attachments: List.of(_draft));
     _input.clear();
     setState(() {
@@ -610,6 +652,14 @@ class _ChatScreenState extends State<ChatScreen> {
                   }),
                 _Composer(
                   controller: _input,
+                  saran: _slashSaran,
+                  onChanged: () {
+                    final s = matchSlashCommands(_input.text);
+                    if (s.length != _slashSaran.length ||
+                        (s.isNotEmpty && s.first.name != _slashSaran.first.name)) {
+                      setState(() => _slashSaran = s);
+                    }
+                  },
                   chat: c,
                   busy: c.busy,
                   online: c.state == ConnState.online,
@@ -1858,6 +1908,8 @@ class _Composer extends StatefulWidget {
     this.draft = const [],
     this.onRemoveDraft,
     this.onCancelUpload,
+    this.onChanged,
+    this.saran,
   });
 
   final TextEditingController controller;
@@ -1870,6 +1922,8 @@ class _Composer extends StatefulWidget {
   final List<Attachment> draft;
   final void Function(Attachment)? onRemoveDraft;
   final VoidCallback? onCancelUpload;
+  final VoidCallback? onChanged;
+  final List<SlashCommand>? saran;
 
   @override
   State<_Composer> createState() => _ComposerState();
@@ -1916,6 +1970,16 @@ class _ComposerState extends State<_Composer> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (widget.saran != null && widget.saran!.isNotEmpty)
+                SlashCommandMenu(
+                  items: widget.saran!,
+                  onPick: (c) {
+                    widget.controller.text = '/${c.name} ';
+                    widget.controller.selection = TextSelection.collapsed(
+                        offset: widget.controller.text.length);
+                    widget.onChanged?.call();
+                  },
+                ),
               if (widget.draft.isNotEmpty && widget.onRemoveDraft != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 6),
@@ -1964,7 +2028,10 @@ class _ComposerState extends State<_Composer> {
                           maxLines: 4,
                           textCapitalization: TextCapitalization.sentences,
                           textInputAction: TextInputAction.newline,
-                          onChanged: (_) => _watch(),
+                          onChanged: (_) {
+                            _watch();
+                            widget.onChanged?.call();
+                          },
                           style: const TextStyle(
                               fontSize: 14, height: 1.4, color: Ag.text),
                           decoration: InputDecoration(

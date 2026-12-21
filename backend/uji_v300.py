@@ -48,8 +48,8 @@ def main():
     names = [p["name"] for p in pr.get("presets", [])]
     cek("preset provider ada Anthropic/Gemini", "Anthropic" in names and "Google Gemini" in names,
         len(names))
-    cek("deteksi kind anthropic",
-        call("/api/provider")[1].get("kind_detected") in ("anthropic", "gemini", "openai"))
+    cek("deteksi kind provider",
+        call("/api/provider")[1].get("kind_detected") in ("anthropic", "gemini", "openai", "responses"))
 
     # ---- 2. persona
     st, p = call("/api/personas")
