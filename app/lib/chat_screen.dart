@@ -9,11 +9,13 @@ import 'attachment_view.dart';
 import 'chat_controller.dart';
 import 'chat_search_bar.dart';
 import 'command_card.dart';
+import 'command_palette.dart';
 import 'composer_attachments.dart';
 import 'control_island.dart';
 import 'design_tokens.dart';
 import 'display_prefs.dart';
 import 'export_chat.dart';
+import 'github_sheet.dart';
 import 'model_picker.dart';
 import 'prompt_library.dart';
 import 'prompt_sheet.dart';
@@ -266,77 +268,6 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   /// Menu aksi cepat: cari, pustaka prompt, ekspor, model, ukuran teks.
-  Future<void> _showActions() async {
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Ag.bgRaised,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(Ds.rLg)),
-      ),
-      builder: (_) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 34,
-                height: 4,
-                margin: const EdgeInsets.only(top: 10, bottom: 12),
-                decoration: BoxDecoration(
-                  color: Ag.lineHi,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const Row(
-                children: [
-                  _QuickAction(
-                    icon: Icons.search_rounded,
-                    label: 'Cari',
-                    id: 'search',
-                  ),
-                  _QuickAction(
-                    icon: Icons.auto_awesome_outlined,
-                    label: 'Prompt',
-                    id: 'prompts',
-                  ),
-                  _QuickAction(
-                    icon: Icons.ios_share_rounded,
-                    label: 'Ekspor',
-                    id: 'export',
-                  ),
-                  _QuickAction(
-                    icon: Icons.memory_outlined,
-                    label: 'Model',
-                    id: 'model',
-                  ),
-                  _QuickAction(
-                    icon: Icons.format_size_rounded,
-                    label: 'Teks',
-                    id: 'text',
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (!mounted || picked == null) return;
-    switch (picked) {
-      case 'search':
-        _openSearch();
-      case 'prompts':
-        await _openPrompts();
-      case 'export':
-        await _exportChat();
-      case 'model':
-        await _pickModel();
-      case 'text':
-        await _pickTextScale();
-    }
-  }
-
   /// Pilih ukuran teks dari daftar.
   Future<void> _pickTextScale() async {
     final scope = TextScaleScope.of(context);
@@ -405,6 +336,70 @@ class _ChatScreenState extends State<ChatScreen> {
     _snack('Ukuran teks: ${DisplayPrefs.instance.label}');
   }
 
+  /// Lembar GitHub: info repo, PR terbuka, dan penjelajah berkas.
+  Future<void> _openGithub() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Ag.bgRaised,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Ds.rLg)),
+      ),
+      builder: (_) => const GithubSheet(),
+    );
+  }
+
+  /// Palet perintah: satu pintu untuk semua aksi chat.
+  Future<void> _openPalette() async {
+    final picked = await showCommandPalette(context, const [
+      PaletteAction(
+          id: 'search',
+          title: 'Cari di percakapan',
+          icon: Icons.search_rounded,
+          group: 'Chat'),
+      PaletteAction(
+          id: 'prompts',
+          title: 'Pustaka prompt',
+          icon: Icons.auto_awesome_outlined,
+          group: 'Chat'),
+      PaletteAction(
+          id: 'export',
+          title: 'Ekspor transkrip (Markdown)',
+          icon: Icons.ios_share_rounded,
+          group: 'Chat'),
+      PaletteAction(
+          id: 'model',
+          title: 'Ganti model',
+          icon: Icons.memory_outlined,
+          group: 'Model'),
+      PaletteAction(
+          id: 'text',
+          title: 'Ukuran teks',
+          icon: Icons.format_size_rounded,
+          group: 'Tampilan'),
+      PaletteAction(
+          id: 'github',
+          title: 'GitHub: repo, PR, berkas',
+          icon: Icons.hub_outlined,
+          group: 'Integrasi'),
+    ]);
+    if (!mounted || picked == null) return;
+    switch (picked) {
+      case 'search':
+        _openSearch();
+      case 'prompts':
+        await _openPrompts();
+      case 'export':
+        await _exportChat();
+      case 'model':
+        await _pickModel();
+      case 'text':
+        await _pickTextScale();
+      case 'github':
+        await _openGithub();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
@@ -423,7 +418,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 b.kind == BubbleKind.tool && b.pending && b.tool == 'phone'),
             onMenu: widget.onOpenDrawer,
             onNew: () => widget.onSessionChanged?.call(),
-            onMore: _showActions,
+            onMore: _openPalette,
           ),
           if (_searchOn)
             ChatSearchBar(
@@ -1493,55 +1488,6 @@ class _BlinkingCursorState extends State<_BlinkingCursor>
         decoration: BoxDecoration(
           color: Ag.violet,
           borderRadius: BorderRadius.circular(2),
-        ),
-      ),
-    );
-  }
-}
-
-
-/// Tombol aksi cepat di menu header: ikon di atas, label pendek di bawah.
-class _QuickAction extends StatelessWidget {
-  const _QuickAction({
-    required this.icon,
-    required this.label,
-    required this.id,
-  });
-
-  final IconData icon;
-  final String label;
-  final String id;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Pressable(
-        onTap: () => Navigator.of(context).pop(id),
-        borderRadius: Ds.brMd,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: Ag.panel,
-                  borderRadius: Ds.brMd,
-                  border: Border.all(color: Ag.line),
-                ),
-                child: Icon(icon, size: 19, color: Ag.dim),
-              ),
-              const SizedBox(height: 7),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 10.5, color: Ag.dim),
-              ),
-            ],
-          ),
         ),
       ),
     );

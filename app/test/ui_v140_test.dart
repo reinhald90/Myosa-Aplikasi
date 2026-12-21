@@ -12,9 +12,9 @@ Widget _wrap(Widget child) => MaterialApp(
 void main() {
   group('versi aplikasi v1.4.0', () {
     test('nomor versi sesuai rilis', () {
-      expect(AppVersion.name, '1.6.0');
-      expect(AppVersion.build, 10);
-      expect(AppVersion.label, '1.6.0 (10)');
+      expect(AppVersion.name, '1.7.0');
+      expect(AppVersion.build, 11);
+      expect(AppVersion.label, '1.7.0 (11)');
       expect(AppVersion.codename.isNotEmpty, isTrue);
     });
   });

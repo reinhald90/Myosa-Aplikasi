@@ -47,6 +47,7 @@ except Exception:  # noqa: BLE001
 import attachments
 import engine
 import features
+import github as gh
 import history
 from device import BRIDGE
 
@@ -408,6 +409,54 @@ async def refresh_models() -> dict:
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"gagal mengambil model: {type(e).__name__}: {e}")
     return {"count": len(models), "models": models}
+
+
+# ---- github ----
+
+@app.get("/api/github", dependencies=[Depends(auth)])
+def github_info() -> dict:
+    """Info repo GitHub yang terhubung (token tetap di server)."""
+    try:
+        return gh.info()
+    except Exception as e:
+        return {"ok": False, "detail": f"{type(e).__name__}: {e}"}
+
+
+@app.get("/api/github/prs", dependencies=[Depends(auth)])
+def github_prs() -> dict:
+    try:
+        return gh.prs()
+    except Exception as e:
+        return {"ok": False, "prs": [], "detail": f"{type(e).__name__}: {e}"}
+
+
+@app.get("/api/github/files", dependencies=[Depends(auth)])
+def github_files(path: str = Query(default="")) -> dict:
+    try:
+        return gh.files(path)
+    except Exception as e:
+        return {"ok": False, "files": [], "detail": f"{type(e).__name__}: {e}"}
+
+
+@app.get("/api/github/file", dependencies=[Depends(auth)])
+def github_file(path: str = Query(...)) -> dict:
+    try:
+        return gh.file_content(path)
+    except Exception as e:
+        return {"ok": False, "detail": f"{type(e).__name__}: {e}"}
+
+
+class IssueIn(BaseModel):
+    title: str
+    body: str = ""
+
+
+@app.post("/api/github/issue", dependencies=[Depends(auth)])
+def github_issue(body: IssueIn) -> dict:
+    try:
+        return gh.issue_create(body.title, body.body)
+    except Exception as e:
+        return {"ok": False, "detail": f"{type(e).__name__}: {e}"}
 
 
 # ---- sesi ----
