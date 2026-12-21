@@ -550,24 +550,26 @@ class _ChatScreenState extends State<ChatScreen> {
                     child: Semantics(
                       button: true,
                       label: 'Gulir ke bawah',
-                      child: InkWell(
-                        key: const ValueKey('jump-bottom'),
-                        borderRadius: BorderRadius.circular(Ds.rPill),
-                        onTap: () {
-                          setState(() => _autoScroll = true);
-                          _jumpToBottom(animate: true);
-                        },
-                        child: Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: Ag.panelHi,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Ag.lineHi),
-                            boxShadow: Ds.softShadow(y: 3, blur: 12),
+                      child: Material(
+                        color: Ag.panelHi,
+                        shape: const CircleBorder(
+                          side: BorderSide(color: Ag.lineHi),
+                        ),
+                        elevation: 2,
+                        shadowColor: Colors.black54,
+                        child: InkWell(
+                          key: const ValueKey('jump-bottom'),
+                          customBorder: const CircleBorder(),
+                          onTap: () {
+                            setState(() => _autoScroll = true);
+                            _jumpToBottom(animate: true);
+                          },
+                          child: const SizedBox(
+                            width: 38,
+                            height: 38,
+                            child: Icon(Icons.arrow_downward_rounded,
+                                size: 18, color: Ag.text),
                           ),
-                          child: const Icon(Icons.arrow_downward_rounded,
-                              size: 18, color: Ag.text),
                         ),
                       ),
                     ),
@@ -636,7 +638,9 @@ class _ChatScreenState extends State<ChatScreen> {
     DateTime? lastDay;
     int lastAgentIdx = -1;
     for (var i = shown.length - 1; i >= 0; i--) {
-      if (shown[i].kind == BubbleKind.agent && shown[i].text.isNotEmpty) {
+      if (shown[i].kind == BubbleKind.agent &&
+          shown[i].text.isNotEmpty &&
+          !shown[i].pending) {
         lastAgentIdx = i;
         break;
       }
@@ -1061,7 +1065,7 @@ class _SuggestionStrip extends StatelessWidget {
 }
 
 /// Satu baris pesan ala ChatGPT:
-///  * user : balon lembut rata kanan (warna #2B2B33), maks 78% lebar
+///  * user : balon lembut rata kanan (warna #2B2B33), maks 80% lebar
 ///  * agent: teks mengalir rata kiri TANPA balon + avatar logo kecil,
 ///           lalu baris aksi (Salin · Bagikan · Putar ulang · Umpan balik)
 ///  * tool / approval / error / notice tetap memakai kartu masing-masing.

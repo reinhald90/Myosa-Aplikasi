@@ -63,6 +63,11 @@ void main() {
       c.dispose();
     });
 
+    testWidgets('palet balon chat baru', (t) async {
+      expect(Ag.bubbleUser, const Color(0xFF2B2B33));
+      expect(Ag.bubbleAgent, const Color(0xFF1E1E22));
+    });
+
     testWidgets('pemisah tanggal Hari ini muncul di atas pesan', (t) async {
       final c = _withConversation();
       await t.pumpWidget(_wrap(ChatScreen(controller: c, onOpenDrawer: () {})));

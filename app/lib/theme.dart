@@ -29,8 +29,8 @@ class Ag {
   static const violet = Color(0xFF7C6CF0);
 
   // Balon chat: user memakai aksen lembut, agent memakai panel netral.
-  static const bubbleUser = Color(0xFF2F2A4A);
-  static const bubbleAgent = Color(0xFF202126);
+  static const bubbleUser = Color(0xFF2B2B33);
+  static const bubbleAgent = Color(0xFF1E1E22);
   static const cyan = Color(0xFF6BA8C4);
   static const accent = violet;
   static const accentSoft = Color(0xFF4B4170);
