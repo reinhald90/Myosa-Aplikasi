@@ -28,14 +28,10 @@ class _ProviderScreenState extends State<ProviderScreen> {
   String? _msg;
   bool _msgOk = true;
 
-  static const _presets = [
-    ('OpenRouter', 'https://openrouter.ai/api/v1'),
-    ('OpenAI', 'https://api.openai.com/v1'),
-    ('Groq', 'https://api.groq.com/openai/v1'),
-    ('DeepSeek', 'https://api.deepseek.com/v1'),
-    ('Together', 'https://api.together.xyz/v1'),
-    ('Custom', ''),
-  ];
+  // v3.0.0: preset dari backend (/api/provider/presets) mencakup Anthropic,
+  // Gemini, OpenAI, OpenRouter, Groq, DeepSeek, Together, xAI, Mistral, Ollama.
+  List<Map<String, dynamic>> _presets = [];
+  String _kind = 'auto';
 
   @override
   void initState() {
@@ -55,8 +51,23 @@ class _ProviderScreenState extends State<ProviderScreen> {
     super.dispose();
   }
 
+  Future<void> _muatPresets() async {
+    try {
+      final d = await Api.instance.get('/api/provider/presets');
+      if (!mounted) return;
+      setState(() {
+        _presets = (d['presets'] as List? ?? [])
+            .map((e) => (e as Map).cast<String, dynamic>())
+            .toList();
+      });
+    } catch (_) {
+      // tetap jalan dengan preset kosong bila backend lama
+    }
+  }
+
   Future<void> _muat() async {
     if (!Api.instance.cfg.isReady) return;
+    await _muatPresets();
     try {
       final d = await Api.instance.get('/api/provider');
       setState(() {
@@ -65,6 +76,8 @@ class _ProviderScreenState extends State<ProviderScreen> {
         _selected = (d['model'] ?? '') as String;
         _masked = (d['api_key_masked'] ?? '') as String;
         _hasKey = d['has_key'] == true;
+        _kind = (d['kind'] ?? 'auto').toString();
+        if (_kind.isEmpty) _kind = 'auto';
       });
       if (_base.text.isNotEmpty) await _saveProviderLabel();
     } catch (e) {
@@ -92,6 +105,7 @@ class _ProviderScreenState extends State<ProviderScreen> {
       await Api.instance.put('/api/provider', {
         'name': _name.text.trim(),
         'base_url': _base.text.trim(),
+        'kind': _kind,
         if (_key.text.trim().isNotEmpty) 'api_key': _key.text.trim(),
         'model': _selected,
       });
@@ -203,14 +217,19 @@ class _ProviderScreenState extends State<ProviderScreen> {
                 runSpacing: 7,
                 children: _presets
                     .map((p) => ActionChip(
-                          label: Text(p.$1, style: const TextStyle(fontSize: 11.5)),
+                          label: Text('${p['name']}',
+                              style: const TextStyle(fontSize: 11.5)),
                           backgroundColor: Ag.panelHi,
                           side: const BorderSide(color: Ag.line),
                           labelStyle: const TextStyle(color: Ag.dim),
                           onPressed: () {
                             setState(() {
-                              _name.text = p.$1;
-                              if (p.$2.isNotEmpty) _base.text = p.$2;
+                              _name.text = '${p['name']}';
+                              final base = '${p['base_url'] ?? ''}';
+                              if (base.isNotEmpty) _base.text = base;
+                              _kind = '${p['kind'] ?? 'openai'}';
+                              final model = '${p['model'] ?? ''}';
+                              if (model.isNotEmpty && _selected.isEmpty) _selected = model;
                             });
                           },
                         ))
@@ -224,6 +243,18 @@ class _ProviderScreenState extends State<ProviderScreen> {
                   labelText: 'API key',
                   hintText: _hasKey ? 'Tersimpan: $_masked (kosongkan bila tak diubah)' : 'sk-…',
                 ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: _kind == 'auto' ? 'auto' : _kind,
+                decoration: const InputDecoration(labelText: 'Jenis provider (kind)'),
+                items: const [
+                  DropdownMenuItem(value: 'auto', child: Text('Otomatis (deteksi dari URL/model)')),
+                  DropdownMenuItem(value: 'anthropic', child: Text('Anthropic (Claude)')),
+                  DropdownMenuItem(value: 'gemini', child: Text('Google Gemini')),
+                  DropdownMenuItem(value: 'openai', child: Text('OpenAI-compatible')),
+                ],
+                onChanged: (v) => setState(() => _kind = v ?? 'auto'),
               ),
               if (_hasKey)
                 Padding(

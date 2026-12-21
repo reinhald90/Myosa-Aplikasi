@@ -1,0 +1,451 @@
+"""
+providers.py - adaptor multi-provider untuk Myosa App.
+
+Backend dulu hanya bicara OpenAI-compatible (AsyncOpenAI). Modul ini
+menambahkan dukungan native untuk:
+
+    * Anthropic  (POST {base}/v1/messages, header x-api-key + anthropic-version)
+    * Google Gemini (POST {base}/models/{model}:streamGenerateContent?alt=sse)
+    * OpenAI-compatible (OpenRouter, Groq, DeepSeek, Together, Ollama, LM Studio, ...)
+
+Semua adaptor menghasilkan event yang sama seperti engine.run_turn harapkan:
+
+    {"type": "delta", "text": ...}
+    {"type": "thinking", "text": ...}
+    {"type": "tool_calls", "calls": [{"id","name","args"}]}
+    {"type": "error", "message": ...}
+    {"type": "done", "finish": ...}
+
+Sehingga engine tidak perlu tahu provider mana yang dipakai.
+
+Deteksi jenis provider:
+    1. field "kind" di config provider ("anthropic" | "gemini" | "openai")
+    2. kalau kosong/auto: dari base_url dan nama model (claude -> anthropic,
+       gemini -> gemini, selain itu openai-compatible).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from typing import Any, AsyncIterator
+
+import httpx
+
+ANTHROPIC_VERSION = "2023-06-01"
+DEFAULT_BASE = {
+    "anthropic": "https://api.anthropic.com",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta",
+    "openai": "https://api.openai.com/v1",
+}
+
+# Preset provider yang dikenali (dipakai UI & deteksi otomatis).
+PRESETS: list[dict[str, str]] = [
+    {"name": "Anthropic", "kind": "anthropic", "base_url": "https://api.anthropic.com",
+     "model": "claude-sonnet-4-5"},
+    {"name": "OpenAI", "kind": "openai", "base_url": "https://api.openai.com/v1",
+     "model": "gpt-4.1"},
+    {"name": "Google Gemini", "kind": "gemini",
+     "base_url": "https://generativelanguage.googleapis.com/v1beta", "model": "gemini-2.5-pro"},
+    {"name": "OpenRouter", "kind": "openai", "base_url": "https://openrouter.ai/api/v1",
+     "model": "anthropic/claude-sonnet-4.5"},
+    {"name": "Groq", "kind": "openai", "base_url": "https://api.groq.com/openai/v1",
+     "model": "llama-3.3-70b-versatile"},
+    {"name": "DeepSeek", "kind": "openai", "base_url": "https://api.deepseek.com/v1",
+     "model": "deepseek-chat"},
+    {"name": "Together", "kind": "openai", "base_url": "https://api.together.xyz/v1",
+     "model": "meta-llama/Llama-3.3-70B-Instruct-Turbo"},
+    {"name": "xAI Grok", "kind": "openai", "base_url": "https://api.x.ai/v1",
+     "model": "grok-3"},
+    {"name": "Mistral", "kind": "openai", "base_url": "https://api.mistral.ai/v1",
+     "model": "mistral-large-latest"},
+    {"name": "Ollama (lokal)", "kind": "openai", "base_url": "http://127.0.0.1:11434/v1",
+     "model": "llama3.2"},
+    {"name": "LM Studio (lokal)", "kind": "openai", "base_url": "http://127.0.0.1:1234/v1",
+     "model": "local-model"},
+    {"name": "Custom", "kind": "openai", "base_url": "", "model": ""},
+]
+
+
+def detect_kind(prov: dict) -> str:
+    """Tentukan jenis provider dari config (kind eksplisit atau tebakan cerdas)."""
+    kind = (prov.get("kind") or "").strip().lower()
+    if kind in ("anthropic", "gemini", "openai"):
+        return kind
+    base = (prov.get("base_url") or "").lower()
+    model = (prov.get("model") or "").lower()
+    name = (prov.get("name") or "").lower()
+    if "anthropic.com" in base or "claude" in model or "anthropic" in name:
+        return "anthropic"
+    if "generativelanguage" in base or "gemini" in model or "googleapis.com/v1beta" in base:
+        return "gemini"
+    return "openai"
+
+
+# ------------------------------------------------------------------ konversi pesan
+
+def _text_of(content: Any) -> str:
+    """Ambil teks dari content (string atau list bagian multimodal)."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        out = []
+        for part in content:
+            if isinstance(part, dict):
+                if part.get("type") == "text":
+                    out.append(part.get("text") or "")
+                elif part.get("type") == "image_url":
+                    out.append("[gambar]")
+        return "\n".join(x for x in out if x)
+    return str(content or "")
+
+
+def _images_of(content: Any) -> list[dict]:
+    """Ambil bagian gambar (data URI base64) dari content multimodal OpenAI."""
+    out = []
+    if isinstance(content, list):
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "image_url":
+                url = (part.get("image_url") or {}).get("url") or ""
+                m = re.match(r"data:([^;]+);base64,(.*)", url, re.S)
+                if m:
+                    out.append({"media_type": m.group(1), "data": m.group(2)})
+    return out
+
+
+def to_anthropic_messages(messages: list[dict], system: str) -> list[dict]:
+    """Konversi riwayat OpenAI-style ke format Anthropic Messages API."""
+    out: list[dict] = []
+    for m in messages:
+        role = m.get("role")
+        if role == "system":
+            continue
+        if role == "user":
+            content = m.get("content")
+            imgs = _images_of(content)
+            text = _text_of(content)
+            if imgs:
+                blocks: list[dict] = [
+                    {"type": "image", "source": {"type": "base64",
+                                                 "media_type": i["media_type"],
+                                                 "data": i["data"]}} for i in imgs]
+                if text:
+                    blocks.append({"type": "text", "text": text})
+                out.append({"role": "user", "content": blocks})
+            else:
+                out.append({"role": "user", "content": text})
+        elif role == "assistant":
+            blocks = []
+            if (m.get("content") or "").strip():
+                blocks.append({"type": "text", "text": _text_of(m.get("content"))})
+            for tc in (m.get("tool_calls") or []):
+                fn = tc.get("function") or {}
+                try:
+                    inp = json.loads(fn.get("arguments") or "{}")
+                except Exception:
+                    inp = {}
+                blocks.append({"type": "tool_use", "id": tc.get("id") or "toolu_0",
+                               "name": fn.get("name") or "", "input": inp})
+            if blocks:
+                out.append({"role": "assistant", "content": blocks})
+        elif role == "tool":
+            out.append({"role": "user", "content": [{
+                "type": "tool_result",
+                "tool_use_id": m.get("tool_call_id") or "",
+                "content": _text_of(m.get("content")),
+            }]})
+    # Anthropic menolak dua pesan user berurutan -> gabung.
+    merged: list[dict] = []
+    for m in out:
+        if merged and merged[-1]["role"] == m["role"] == "user":
+            a, b = merged[-1]["content"], m["content"]
+            if isinstance(a, str):
+                a = [{"type": "text", "text": a}]
+            if isinstance(b, str):
+                b = [{"type": "text", "text": b}]
+            merged[-1]["content"] = a + b
+        else:
+            merged.append(m)
+    return merged
+
+
+def to_anthropic_tools(tools: list[dict]) -> list[dict]:
+    out = []
+    for t in tools:
+        fn = t.get("function") or {}
+        out.append({
+            "name": fn.get("name"),
+            "description": fn.get("description") or "",
+            "input_schema": fn.get("parameters") or {"type": "object", "properties": {}},
+        })
+    return out
+
+
+def to_gemini_contents(messages: list[dict]) -> list[dict]:
+    """Konversi riwayat ke format Gemini generateContent."""
+    out: list[dict] = []
+    for m in messages:
+        role = m.get("role")
+        if role == "system":
+            continue
+        if role == "user":
+            parts = [{"text": _text_of(m.get("content"))}]
+            for i in _images_of(m.get("content")):
+                parts.append({"inline_data": {"mime_type": i["media_type"], "data": i["data"]}})
+            out.append({"role": "user", "parts": parts})
+        elif role == "assistant":
+            parts = []
+            if (m.get("content") or "").strip():
+                parts.append({"text": _text_of(m.get("content"))})
+            for tc in (m.get("tool_calls") or []):
+                fn = tc.get("function") or {}
+                try:
+                    args = json.loads(fn.get("arguments") or "{}")
+                except Exception:
+                    args = {}
+                parts.append({"functionCall": {"name": fn.get("name"), "args": args}})
+            if parts:
+                out.append({"role": "model", "parts": parts})
+        elif role == "tool":
+            out.append({"role": "user", "parts": [{"functionResponse": {
+                "name": m.get("name") or "tool",
+                "response": {"result": _text_of(m.get("content"))}}}]})
+    return out
+
+
+def to_gemini_tools(tools: list[dict]) -> list[dict]:
+    decls = []
+    for t in tools:
+        fn = t.get("function") or {}
+        decls.append({
+            "name": fn.get("name"),
+            "description": fn.get("description") or "",
+            "parameters": fn.get("parameters") or {"type": "object", "properties": {}},
+        })
+    return [{"functionDeclarations": decls}]
+
+
+# ------------------------------------------------------------------ streaming
+
+async def stream_anthropic(prov: dict, messages: list[dict], system: str,
+                           tools: list[dict], model: str) -> AsyncIterator[dict]:
+    base = (prov.get("base_url") or DEFAULT_BASE["anthropic"]).rstrip("/")
+    if base.endswith("/v1"):
+        base = base[:-3]
+    url = f"{base}/v1/messages"
+    headers = {
+        "x-api-key": prov.get("api_key") or "",
+        "anthropic-version": ANTHROPIC_VERSION,
+        "content-type": "application/json",
+    }
+    body: dict[str, Any] = {
+        "model": model,
+        "max_tokens": int(prov.get("max_tokens") or 8192),
+        "messages": to_anthropic_messages(messages, system),
+        "stream": True,
+    }
+    if system:
+        body["system"] = system
+    if tools:
+        body["tools"] = to_anthropic_tools(tools)
+
+    calls: dict[int, dict] = {}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(600.0, connect=20.0)) as cl:
+            async with cl.stream("POST", url, headers=headers, json=body) as r:
+                if r.status_code >= 400:
+                    err = (await r.aread()).decode("utf-8", "replace")[:500]
+                    yield {"type": "error", "message": f"Anthropic HTTP {r.status_code}: {err}"}
+                    return
+                async for line in r.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    raw = line[5:].strip()
+                    if not raw or raw == "[DONE]":
+                        continue
+                    try:
+                        ev = json.loads(raw)
+                    except Exception:
+                        continue
+                    kind = ev.get("type")
+                    if kind == "content_block_start":
+                        cb = ev.get("content_block") or {}
+                        if cb.get("type") == "tool_use":
+                            idx = int(ev.get("index") or 0)
+                            calls[idx] = {"id": cb.get("id") or f"toolu_{idx}",
+                                          "name": cb.get("name") or "", "args": ""}
+                    elif kind == "content_block_delta":
+                        d = ev.get("delta") or {}
+                        if d.get("type") == "text_delta":
+                            yield {"type": "delta", "text": d.get("text") or ""}
+                        elif d.get("type") == "thinking_delta":
+                            yield {"type": "thinking", "text": d.get("thinking") or ""}
+                        elif d.get("type") == "input_json_delta":
+                            idx = int(ev.get("index") or 0)
+                            cur = calls.setdefault(idx, {"id": f"toolu_{idx}", "name": "", "args": ""})
+                            cur["args"] += d.get("partial_json") or ""
+                    elif kind == "message_stop":
+                        break
+    except Exception as e:  # noqa: BLE001
+        yield {"type": "error", "message": f"{type(e).__name__}: {e}"}
+        return
+
+    if calls:
+        yield {"type": "tool_calls", "calls": [calls[i] for i in sorted(calls)]}
+    yield {"type": "done", "finish": "stop"}
+
+
+async def stream_gemini(prov: dict, messages: list[dict], system: str,
+                        tools: list[dict], model: str) -> AsyncIterator[dict]:
+    base = (prov.get("base_url") or DEFAULT_BASE["gemini"]).rstrip("/")
+    key = prov.get("api_key") or ""
+    url = f"{base}/models/{model}:streamGenerateContent?alt=sse&key={key}"
+    body: dict[str, Any] = {"contents": to_gemini_contents(messages)}
+    if system:
+        body["systemInstruction"] = {"parts": [{"text": system}]}
+    if tools:
+        body["tools"] = to_gemini_tools(tools)
+
+    calls: list[dict] = []
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(600.0, connect=20.0)) as cl:
+            async with cl.stream("POST", url, json=body) as r:
+                if r.status_code >= 400:
+                    err = (await r.aread()).decode("utf-8", "replace")[:500]
+                    yield {"type": "error", "message": f"Gemini HTTP {r.status_code}: {err}"}
+                    return
+                async for line in r.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    raw = line[5:].strip()
+                    if not raw or raw == "[DONE]":
+                        continue
+                    try:
+                        ev = json.loads(raw)
+                    except Exception:
+                        continue
+                    for cand in ev.get("candidates") or []:
+                        for part in (cand.get("content") or {}).get("parts") or []:
+                            if part.get("text"):
+                                yield {"type": "delta", "text": part["text"]}
+                            if part.get("thought"):
+                                yield {"type": "thinking", "text": part["text"]}
+                            fc = part.get("functionCall")
+                            if fc:
+                                calls.append({
+                                    "id": f"gem_{len(calls)}",
+                                    "name": fc.get("name") or "",
+                                    "args": json.dumps(fc.get("args") or {}),
+                                })
+    except Exception as e:  # noqa: BLE001
+        yield {"type": "error", "message": f"{type(e).__name__}: {e}"}
+        return
+
+    if calls:
+        yield {"type": "tool_calls", "calls": calls}
+    yield {"type": "done", "finish": "stop"}
+
+
+async def stream_openai(prov: dict, messages: list[dict], system: str,
+                        tools: list[dict], model: str) -> AsyncIterator[dict]:
+    """OpenAI-compatible (dipakai AsyncOpenAI dari server.py lewat objek client)."""
+    from openai import AsyncOpenAI  # impor lokal: modul ini tetap bisa dipakai tanpa openai
+
+    base = (prov.get("base_url") or DEFAULT_BASE["openai"]).rstrip("/")
+    client = AsyncOpenAI(api_key=prov.get("api_key") or "", base_url=base)
+    calls: dict[int, dict] = {}
+    try:
+        stream = await client.chat.completions.create(
+            model=model,
+            messages=[{"role": "system", "content": system}] + messages,
+            tools=tools or None,
+            stream=True,
+        )
+        async for ch in stream:
+            if not ch.choices:
+                continue
+            d = ch.choices[0].delta
+            if d is None:
+                continue
+            r = getattr(d, "reasoning_content", None)
+            if r:
+                yield {"type": "thinking", "text": r}
+            if d.content:
+                yield {"type": "delta", "text": d.content}
+            for tc in (d.tool_calls or []):
+                cur = calls.setdefault(tc.index, {"id": "", "name": "", "args": ""})
+                if tc.id:
+                    cur["id"] = tc.id
+                if tc.function:
+                    cur["name"] = tc.function.name or cur["name"]
+                    cur["args"] += tc.function.arguments or ""
+    except Exception as e:  # noqa: BLE001
+        yield {"type": "error", "message": f"{type(e).__name__}: {e}"}
+        return
+
+    if calls:
+        yield {"type": "tool_calls", "calls": [calls[i] for i in sorted(calls)]}
+    yield {"type": "done", "finish": "stop"}
+
+
+async def stream(prov: dict, messages: list[dict], system: str,
+                 tools: list[dict], model: str) -> AsyncIterator[dict]:
+    """Pilih adaptor sesuai jenis provider lalu stream event seragam."""
+    kind = detect_kind(prov)
+    if kind == "anthropic":
+        async for ev in stream_anthropic(prov, messages, system, tools, model):
+            yield ev
+    elif kind == "gemini":
+        async for ev in stream_gemini(prov, messages, system, tools, model):
+            yield ev
+    else:
+        async for ev in stream_openai(prov, messages, system, tools, model):
+            yield ev
+
+
+# ------------------------------------------------------------------ daftar model
+
+async def list_models(prov: dict) -> list[dict]:
+    kind = detect_kind(prov)
+    key = prov.get("api_key") or ""
+    base = (prov.get("base_url") or DEFAULT_BASE.get(kind, DEFAULT_BASE["openai"])).rstrip("/")
+    out: list[dict] = []
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0)) as cl:
+            if kind == "anthropic":
+                if base.endswith("/v1"):
+                    base = base[:-3]
+                r = await cl.get(f"{base}/v1/models?limit=100",
+                                 headers={"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION})
+                r.raise_for_status()
+                for m in r.json().get("data") or []:
+                    out.append({"id": m.get("id") or "", "kind": kind})
+            elif kind == "gemini":
+                r = await cl.get(f"{base}/models?key={key}&pageSize=100")
+                r.raise_for_status()
+                for m in r.json().get("models") or []:
+                    mid = (m.get("name") or "").replace("models/", "")
+                    if mid:
+                        out.append({"id": mid, "kind": kind})
+            else:
+                r = await cl.get(f"{base}/models",
+                                 headers={"Authorization": f"Bearer {key}"})
+                r.raise_for_status()
+                for m in r.json().get("data") or []:
+                    mid = m.get("id") or ""
+                    if mid and "embedding" not in mid.lower():
+                        out.append({"id": mid, "kind": kind})
+    except Exception as e:  # noqa: BLE001
+        raise RuntimeError(f"{type(e).__name__}: {e}") from e
+    out = [m for m in out if m["id"]]
+    out.sort(key=lambda m: m["id"])
+    return out
+
+
+def check_env() -> dict:
+    """Laporan kecil untuk doctor: provider apa yang tersedia di lingkungan."""
+    return {
+        "anthropic": bool(os.environ.get("ANTHROPIC_API_KEY")),
+        "gemini": bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")),
+        "openai": bool(os.environ.get("OPENAI_API_KEY")),
+    }

@@ -24,6 +24,7 @@ enum NavTarget {
   provider,
   settings,
   permissions,
+  features,
   about,
 }
 
@@ -259,6 +260,9 @@ class _MyosaDrawerState extends State<MyosaDrawer> {
                           color: fo.usingSecondary ? Ag.clay : Ag.sage)),
                   _item(Icons.phone_iphone, 'Secondary Backend', NavTarget.secondary),
                   _item(Icons.tune_outlined, 'Provider & Models', NavTarget.provider),
+                  _item(Icons.extension_outlined, 'Fitur Baru v3',
+                      NavTarget.features,
+                      trailing: _chip('10', color: Ag.violet)),
 
                   _divider('Configuration'),
                   _item(Icons.settings_outlined, 'Settings', NavTarget.settings),

@@ -12,6 +12,7 @@ import 'device_screen.dart';
 import 'device_service.dart';
 import 'failover.dart';
 import 'files_screen.dart';
+import 'features_v300.dart';
 import 'history_models.dart';
 import 'models.dart';
 import 'myosa_drawer.dart';
@@ -337,6 +338,7 @@ class _RootShellState extends State<RootShell> {
         ),
       NavTarget.phone => DeviceScreen(service: _device),
       NavTarget.provider => ProviderScreen(onModelChanged: () => setState(() {})),
+      NavTarget.features => FeaturesScreen(sessionId: _sid),
       NavTarget.secondary => const SecondaryScreen(),
       NavTarget.settings => const SettingsScreen(),
       NavTarget.about => const AboutScreen(),

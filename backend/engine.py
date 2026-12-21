@@ -191,6 +191,9 @@ class Session:
     perm: int = 1              # L0..L3 (lihat features.PERM_LEVELS)
     mode: str = "dev"          # dev|eng|ops|cyber|data|riset
     deep: str = "normal"       # normal|dalam|ekstrem
+    persona: str = "default"   # nama persona (features2.personas_list)
+    temperature: float | None = None  # None = pakai bawaan provider
+    memory: str = ""           # ringkasan percakapan lama (features2.memory)
 
     def path(self, p: str) -> str:
         p = os.path.expanduser(p or ".")
@@ -676,12 +679,25 @@ def build_system_prompt(session: Session) -> str:
     Hasilnya di-cache per (mode, deep, perm): dulu string panjang ini disusun
     ulang setiap langkah agent, padahal isinya sama selama sesi tidak berubah.
     """
-    ck = (str(session.mode), str(session.deep), int(session.perm))
+    ck = (str(session.mode), str(session.deep), int(session.perm),
+          str(getattr(session, "persona", "default")),
+          str(getattr(session, "memory", ""))[:200])
     hit = _PROMPT_CACHE.get(ck)
     if hit is not None:
         return hit
     perm_name, perm_desc = features.PERM_LEVELS.get(session.perm, ("NORMAL", ""))
-    parts = [
+    parts = []
+    try:
+        import features2
+        ptext = features2.persona_prompt(getattr(session, "persona", "default"))
+    except Exception:
+        ptext = ""
+    if ptext:
+        parts.append("## Persona\n" + ptext.strip())
+    mem = str(getattr(session, "memory", "") or "").strip()
+    if mem:
+        parts.append("## Memori percakapan sebelumnya\n" + mem)
+    parts += [
         SYSTEM_PROMPT.strip(),
         f"\n## Mode kerja\nMODE = {session.mode} ({features.MODE_INFO.get(session.mode, '-')}).",
         features.MODE_PROMPTS.get(session.mode, "").strip(),
@@ -717,7 +733,17 @@ class Approvals:
         self.pending: dict[str, asyncio.Future] = {}
 
     async def ask(self, session: Session, name: str, args: dict, emit: Callable[[dict], Awaitable[None]]) -> bool:
-        risk = risk_of(name, args)
+        risk = risk_of_tool(name, args)
+        # Izin per-tool dari vault (features2): allow / deny / ask.
+        try:
+            import features2
+            mode = features2.tool_perm_check(name)
+            if mode == "allow":
+                return True
+            if mode == "deny":
+                return False
+        except Exception:
+            pass
         if name in READ_ONLY_TOOLS or risk == "low" and name != "bash":
             return True
         if session.auto_approve.get(name):
@@ -762,18 +788,102 @@ class Approvals:
 
 # ------------------------------------------------------------------ agent loop
 
+def _parse_tool_calls(calls: dict[int, dict]) -> list[dict]:
+    """Ubah akumulasi tool call OpenAI-style jadi daftar seragam."""
+    return [{"id": c["id"] or f"call_{i}", "name": c["name"], "args": c["args"] or "{}"}
+            for i, c in sorted(calls.items())]
+
+
+async def _stream_openai(client, model: str, session: Session, emit,
+                         tools: list[dict]) -> tuple[str, str, list[dict], str]:
+    """Satu langkah streaming OpenAI-compatible. Kembalikan (teks, pikir, calls, err)."""
+    text = ""
+    think = ""
+    calls: dict[int, dict] = {}
+    kwargs: dict[str, Any] = {
+        "model": model,
+        "messages": [{"role": "system", "content": build_system_prompt(session)}] + session.messages,
+        "tools": tools,
+        "stream": True,
+    }
+    if session.temperature is not None:
+        kwargs["temperature"] = float(session.temperature)
+    try:
+        stream = await client.chat.completions.create(**kwargs)
+    except Exception as e:  # noqa: BLE001
+        return "", "", [], f"{type(e).__name__}: {e}"
+    try:
+        async for ch in stream:
+            if not ch.choices:
+                continue
+            d = ch.choices[0].delta
+            if d is None:
+                continue
+            r = getattr(d, "reasoning_content", None)
+            if r:
+                think += r
+                await emit({"type": "thinking", "text": r})
+            if d.content:
+                text += d.content
+                await emit({"type": "delta", "text": d.content})
+            for tc in (d.tool_calls or []):
+                cur = calls.setdefault(tc.index, {"id": "", "name": "", "args": ""})
+                if tc.id:
+                    cur["id"] = tc.id
+                if tc.function:
+                    cur["name"] = tc.function.name or cur["name"]
+                    cur["args"] += tc.function.arguments or ""
+    except Exception as e:  # noqa: BLE001
+        return text, think, [], f"streaming gagal: {type(e).__name__}: {e}"
+    return text, think, _parse_tool_calls(calls), ""
+
+
+async def _stream_generic(kind: str, prov: dict, model: str, session: Session, emit,
+                          tools: list[dict]) -> tuple[str, str, list[dict], str]:
+    """Satu langkah streaming untuk Anthropic/Gemini lewat providers.stream()."""
+    import providers
+    text = ""
+    think = ""
+    calls: list[dict] = []
+    err = ""
+    async for ev in providers.stream(prov, session.messages,
+                                     build_system_prompt(session), tools, model):
+        t = ev.get("type")
+        if t == "delta":
+            text += ev.get("text") or ""
+            await emit({"type": "delta", "text": ev.get("text") or ""})
+        elif t == "thinking":
+            think += ev.get("text") or ""
+            await emit({"type": "thinking", "text": ev.get("text") or ""})
+        elif t == "tool_calls":
+            calls.extend(ev.get("calls") or [])
+        elif t == "error":
+            err = ev.get("message") or "kesalahan provider"
+    return text, think, calls, err
+
+
 async def run_turn(client, model: str, session: Session,
                    emit: Callable[[dict], Awaitable[None]],
-                   approvals: Approvals) -> None:
+                   approvals: Approvals,
+                   prov: dict | None = None,
+                   extra_tools: list[dict] | None = None) -> None:
     """Satu giliran user: streaming, eksekusi tool, ulang sampai selesai.
 
     Tanpa batas langkah: loop berjalan sampai model berhenti memanggil tool.
     Bila MAX_STEPS > 0 (lewat env), loop tetap dibatasi sejumlah itu.
     Bila MAX_TURN_MINUTES > 0, ada pengaman wall-clock.
+
+    prov: config provider (base_url, api_key, kind). Kalau kind = anthropic
+    atau gemini, streaming memakai adaptor providers.py; selain itu AsyncOpenAI.
+    extra_tools: skema tambahan (mis. tool MCP) yang digabung ke daftar tool.
     """
+    import providers
     t0 = time.time()
     step = 0
     deadline = (t0 + MAX_TURN_MINUTES * 60) if MAX_TURN_MINUTES else 0.0
+    tools = list(TOOLS) + list(extra_tools or [])
+    prov = prov or {}
+    kind = providers.detect_kind(prov) if prov else "openai"
     while True:
         step += 1
         if MAX_STEPS and step > MAX_STEPS:
@@ -784,44 +894,13 @@ async def run_turn(client, model: str, session: Session,
             await emit({"type": "error",
                         "message": f"Batas waktu ({MAX_TURN_MINUTES:g} menit) tercapai."})
             break
-        text = ""
-        think = ""
-        calls: dict[int, dict] = {}
 
-        try:
-            stream = await client.chat.completions.create(
-                model=model,
-                messages=[{"role": "system", "content": build_system_prompt(session)}] + session.messages,
-                tools=TOOLS,
-                stream=True,
-            )
-        except Exception as e:
-            await emit({"type": "error", "message": f"{type(e).__name__}: {e}"})
-            return
-
-        try:
-            async for ch in stream:
-                if not ch.choices:
-                    continue
-                d = ch.choices[0].delta
-                if d is None:
-                    continue
-                r = getattr(d, "reasoning_content", None)
-                if r:
-                    think += r
-                    await emit({"type": "thinking", "text": r})
-                if d.content:
-                    text += d.content
-                    await emit({"type": "delta", "text": d.content})
-                for tc in (d.tool_calls or []):
-                    cur = calls.setdefault(tc.index, {"id": "", "name": "", "args": ""})
-                    if tc.id:
-                        cur["id"] = tc.id
-                    if tc.function:
-                        cur["name"] = tc.function.name or cur["name"]
-                        cur["args"] += tc.function.arguments or ""
-        except Exception as e:
-            await emit({"type": "error", "message": f"streaming gagal: {type(e).__name__}: {e}"})
+        if kind == "openai":
+            text, think, calls, err = await _stream_openai(client, model, session, emit, tools)
+        else:
+            text, think, calls, err = await _stream_generic(kind, prov, model, session, emit, tools)
+        if err:
+            await emit({"type": "error", "message": err})
             return
 
         assistant: dict[str, Any] = {"role": "assistant", "content": text or ""}
@@ -829,7 +908,7 @@ async def run_turn(client, model: str, session: Session,
             assistant["tool_calls"] = [
                 {"id": c["id"] or f"call_{i}", "type": "function",
                  "function": {"name": c["name"], "arguments": c["args"] or "{}"}}
-                for i, c in calls.items()
+                for i, c in enumerate(calls)
             ]
         session.messages.append(assistant)
 
@@ -838,7 +917,7 @@ async def run_turn(client, model: str, session: Session,
                         "model": model, "workdir": session.workdir})
             return
 
-        for i, c in calls.items():
+        for i, c in enumerate(calls):
             call_id = c["id"] or f"call_{i}"
             name = c["name"]
             try:
@@ -851,6 +930,8 @@ async def run_turn(client, model: str, session: Session,
             allowed = await approvals.ask(session, name, args, emit)
             if not allowed:
                 out = "DITOLAK user: tool tidak dijalankan. Jangan ulangi tanpa pendekatan lain."
+            elif name.startswith("mcp__"):
+                out = await call_mcp_tool(name, args)
             elif name == "phone":
                 from device import BRIDGE
                 action = str(args.get("action") or "")
@@ -867,7 +948,8 @@ async def run_turn(client, model: str, session: Session,
                 out = run_tool(session, name, c["args"])
             await emit({"type": "tool_result", "id": call_id, "name": name,
                         "output": cut(out, 4000), "ok": not out.startswith(("ERROR", "DITOLAK"))})
-            session.messages.append({"role": "tool", "tool_call_id": call_id, "content": cut(out)})
+            session.messages.append({"role": "tool", "tool_call_id": call_id,
+                                     "name": name, "content": cut(out)})
 
             if name == "cd" and out.startswith("OK"):
                 await emit({"type": "workdir", "path": session.workdir})
@@ -875,3 +957,19 @@ async def run_turn(client, model: str, session: Session,
     await emit({"type": "done", "steps": step, "elapsed": round(time.time() - t0, 1),
                 "model": model, "workdir": session.workdir,
                 "notice": "Giliran dihentikan oleh pengaman (batas langkah/waktu)."})
+
+
+async def call_mcp_tool(name: str, args: dict) -> str:
+    """Jalankan tool MCP bernama mcp__<server>__<tool> lewat mcp.REGISTRY."""
+    import mcp
+    parts = name.split("__", 2)
+    if len(parts) != 3:
+        return f"ERROR: nama tool MCP tidak dikenal: {name}"
+    return await mcp.REGISTRY.call_tool(parts[1], parts[2], args)
+
+
+def risk_of_tool(name: str, args: dict) -> str:
+    """Risiko termasuk tool MCP (tool MCP dianggap medium sampai user izinkan)."""
+    if name.startswith("mcp__"):
+        return "medium"
+    return risk_of(name, args)

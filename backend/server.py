@@ -47,12 +47,15 @@ except Exception:  # noqa: BLE001
 import attachments
 import engine
 import features
+import features2
 import github as gh
 import history
+import mcp as mcphub
+import providers
 from device import BRIDGE
 
 APP_NAME = "Myosa App Backend"
-VERSION = "2.0.0"
+VERSION = "3.0.0"
 
 CFG_DIR = Path(os.path.expanduser("~/.myosa-app"))
 CFG_FILE = CFG_DIR / "config.json"
@@ -134,6 +137,14 @@ def get_session(sid: str) -> engine.Session:
 _CLIENT_CACHE: dict[tuple[str, str], AsyncOpenAI] = {}
 
 
+async def _mcp_tools_safe() -> list[dict]:
+    """Ambil tool MCP dari semua server aktif; gagal = daftar kosong, tidak crash."""
+    try:
+        return await mcphub.REGISTRY.all_tools()
+    except Exception:
+        return []
+
+
 def make_client() -> AsyncOpenAI:
     """Klien provider, dipakai ulang selama base_url + key tidak berubah.
 
@@ -145,6 +156,10 @@ def make_client() -> AsyncOpenAI:
     key = (prov.get("api_key") or "").strip()
     if not key:
         raise HTTPException(status_code=400, detail="API key provider belum diisi di aplikasi")
+    kind = providers.detect_kind(prov)
+    if kind in ("anthropic", "gemini"):
+        # adaptor providers.py memakai httpx; client OpenAI tidak dipakai
+        return None  # type: ignore[return-value]
     base = (prov.get("base_url") or "https://api.openai.com/v1").rstrip("/")
     ck = (base, key)
     cached = _CLIENT_CACHE.get(ck)
@@ -233,6 +248,8 @@ class ProviderIn(BaseModel):
     base_url: str | None = None
     api_key: str | None = None
     model: str | None = None
+    kind: str | None = None          # anthropic | gemini | openai | auto
+    max_tokens: int | None = None
 
 
 class ChatIn(BaseModel):
@@ -264,6 +281,59 @@ class RunIn(BaseModel):
 
 
 app = FastAPI(title=APP_NAME, version=VERSION, default_response_class=_DEFAULT_RESPONSE)
+
+_SCHED_TASK = None
+
+
+async def _scheduler_loop():
+    """Loop penjadwal: tiap 30 detik cek tugas cron yang jatuh tempo."""
+    while True:
+        try:
+            for job in features2.schedule_due():
+                try:
+                    client = make_client()
+                    model = CFG.get("provider", {}).get("model") or ""
+                    if not model:
+                        raise RuntimeError("model belum dipilih")
+                    s = get_session(job.get("session_id") or "default")
+                    s.messages.append({"role": "user", "content": job.get("prompt") or ""})
+                    extra = await _mcp_tools_safe()
+
+                    async def _noop(ev):
+                        return None
+
+                    await engine.run_turn(client, model, s, _noop, APPROVALS,
+                                          prov=CFG.get("provider", {}), extra_tools=extra)
+                    tail = [m for m in s.messages if m.get("role") == "assistant"]
+                    result = (tail[-1].get("content") if tail else "") or ""
+                    features2.schedule_mark(job["id"], result[:800])
+                    features2.webhook_fire("schedule", {"job": job.get("name"),
+                                                        "prompt": job.get("prompt"),
+                                                        "result": result[:400]})
+                except Exception as e:
+                    features2.schedule_mark(job["id"], "ERROR: %s: %s" % (type(e).__name__, e))
+        except Exception:
+            pass
+        await asyncio.sleep(30)
+
+
+@app.on_event("startup")
+async def _on_startup():
+    global _SCHED_TASK
+    if _SCHED_TASK is None or _SCHED_TASK.done():
+        _SCHED_TASK = asyncio.create_task(_scheduler_loop())
+
+
+@app.on_event("shutdown")
+async def _on_shutdown():
+    if _SCHED_TASK:
+        _SCHED_TASK.cancel()
+    try:
+        await mcphub.REGISTRY.close_all()
+    except Exception:
+        pass
+
+
 
 # Kompresi respons: JSON daftar file/riwayat bisa puluhan KB, dan gzip memangkas
 # waktu kirim ke HP di jaringan seluler. minimum_size menghindari overhead
@@ -355,6 +425,8 @@ def get_provider() -> dict:
     key = prov.pop("api_key", "") or ""
     prov["has_key"] = bool(key)
     prov["api_key_masked"] = (key[:4] + "…" + key[-4:]) if len(key) > 12 else ("tersimpan" if key else "")
+    prov["kind_detected"] = providers.detect_kind(prov)
+    prov["presets"] = providers.PRESETS
     return prov
 
 
@@ -367,6 +439,16 @@ def set_provider(p: ProviderIn) -> dict:
         prov["base_url"] = p.base_url.strip().rstrip("/")
     if p.model is not None:
         prov["model"] = p.model.strip()
+    if p.kind is not None:
+        k = p.kind.strip().lower()
+        if k in ("anthropic", "gemini", "openai"):
+            prov["kind"] = k
+        elif k in ("", "auto"):
+            prov.pop("kind", None)
+        else:
+            raise HTTPException(status_code=400, detail="kind harus anthropic|gemini|openai|auto")
+    if p.max_tokens is not None:
+        prov["max_tokens"] = int(p.max_tokens)
     # api_key: string kosong berarti "jangan ubah", "hapus:" untuk menghapus
     if p.api_key is not None:
         val = p.api_key.strip()
@@ -380,17 +462,17 @@ def set_provider(p: ProviderIn) -> dict:
 
 @app.get("/api/models", dependencies=[Depends(auth)])
 def list_models() -> dict:
-    """Ambil daftar model langsung dari provider yang dikonfigurasi."""
-    try:
-        client = make_client()
-    except HTTPException as e:
-        raise e
+    """Ambil daftar model dari provider (Anthropic, Gemini, atau OpenAI-compatible)."""
+    prov = CFG.get("provider", {})
+    if not (prov.get("api_key") or "").strip():
+        raise HTTPException(status_code=400, detail="API key provider belum diisi di aplikasi")
     try:
         import asyncio
-        models = asyncio.run(_fetch_models(client))
+        models = asyncio.run(providers.list_models(prov))
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"gagal mengambil model: {type(e).__name__}: {e}")
     return {"count": len(models), "models": models,
+            "kind": providers.detect_kind(prov),
             "selected": CFG.get("provider", {}).get("model", "")}
 
 
@@ -403,12 +485,14 @@ async def _fetch_models(client: AsyncOpenAI) -> list[dict]:
 
 @app.post("/api/models", dependencies=[Depends(auth)])
 async def refresh_models() -> dict:
-    client = make_client()
+    prov = CFG.get("provider", {})
+    if not (prov.get("api_key") or "").strip():
+        raise HTTPException(status_code=400, detail="API key provider belum diisi di aplikasi")
     try:
-        models = await _fetch_models(client)
+        models = await providers.list_models(prov)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"gagal mengambil model: {type(e).__name__}: {e}")
-    return {"count": len(models), "models": models}
+    return {"count": len(models), "models": models, "kind": providers.detect_kind(prov)}
 
 
 # ---- github ----
@@ -489,6 +573,9 @@ def session_detail(sid: str) -> dict:
     if not s.messages:
         s.messages = [m for m in rec.get("messages", [])
                       if m.get("role") in ("user", "assistant")]
+    mem = features2.memory_get(sid)
+    if mem.get("summary"):
+        s.memory = mem["summary"]
         s.mode = rec.get("mode", s.mode)
         s.perm = int(rec.get("perm", s.perm))
         s.deep = rec.get("deep", s.deep)
@@ -547,6 +634,8 @@ def get_settings(session_id: str = Query(default="default")) -> dict:
         "mode": s.mode,
         "perm": s.perm,
         "deep": s.deep,
+        "persona": getattr(s, "persona", "default"),
+        "memory_chars": len(getattr(s, "memory", "") or ""),
         "modes": features.MODE_INFO,
         "perm_levels": {str(k): {"name": v[0], "desc": v[1]}
                         for k, v in features.PERM_LEVELS.items()},
@@ -832,7 +921,9 @@ async def chat(body: ChatIn) -> dict:
     async def emit(ev: dict) -> None:
         events.append(ev)
 
-    await engine.run_turn(client, model, s, emit, APPROVALS)
+    extra = await _mcp_tools_safe()
+    await engine.run_turn(client, model, s, emit, APPROVALS,
+                          prov=CFG.get("provider", {}), extra_tools=extra)
     return {"events": events, "attachments": metas}
 
 
@@ -1062,11 +1153,20 @@ async def ws_chat(ws: WebSocket, token: str = Query(default=""),
                 await ws.send_json({"type": "error", "message": "Masih ada tugas berjalan. Tunggu atau tekan Stop."})
                 continue
 
-            async def emit_and_save(ev: dict, _s=s) -> None:
+            async def emit_and_save(ev: dict, _s=s, _model=model) -> None:
                 """Teruskan event ke klien; simpan jawaban assistant saat giliran selesai."""
                 await emit(ev)
                 if ev.get("type") != "done":
                     return
+                try:
+                    t_in = sum(len(str(m.get("content") or "")) for m in _s.messages) // 4
+                    t_out = int(ev.get("tokens_out") or 0)
+                    features2.usage_record(_model, t_in, t_out, _s.id)
+                    features2.webhook_fire("done", {"session_id": _s.id, "model": _model,
+                                                    "steps": ev.get("steps"),
+                                                    "elapsed": ev.get("elapsed")})
+                except Exception:
+                    pass
                 try:
                     rec = history.load(_s.id)
                     if rec is None:
@@ -1085,8 +1185,10 @@ async def ws_chat(ws: WebSocket, token: str = Query(default=""),
                 except OSError:
                     pass
 
+            extra = await _mcp_tools_safe()
             agent_task = asyncio.create_task(
-                engine.run_turn(client, model, s, emit_and_save, APPROVALS)
+                engine.run_turn(client, model, s, emit_and_save, APPROVALS,
+                                prov=CFG.get("provider", {}), extra_tools=extra)
             )
     except WebSocketDisconnect:
         return
@@ -1189,6 +1291,314 @@ async def ws_phone(ws: WebSocket, token: str = Query(default="")) -> None:
         pass
     finally:
         await BRIDGE.detach(ws)
+
+# ====================================================================== v3.0.0
+# 10 fitur baru: MCP hub, provider Anthropic/Gemini, persona, memory,
+# scheduler, webhooks, search, stats, backup, vault + izin per-tool.
+
+# ---- 1. MCP hub ----
+
+class McpIn(BaseModel):
+    name: str
+    transport: str = "stdio"
+    command: str = ""
+    args: list[str] = Field(default_factory=list)
+    env: dict[str, str] = Field(default_factory=dict)
+    url: str = ""
+    headers: dict[str, str] = Field(default_factory=dict)
+    enabled: bool = True
+
+
+@app.get("/api/mcp", dependencies=[Depends(auth)])
+def mcp_list() -> dict:
+    return {"servers": mcphub.list_servers(), "count": len(mcphub.list_servers())}
+
+
+@app.post("/api/mcp", dependencies=[Depends(auth)])
+async def mcp_add(body: McpIn) -> dict:
+    try:
+        env = {k: features2.vault_render(v) for k, v in (body.env or {}).items()}
+        hdr = {k: features2.vault_render(v) for k, v in (body.headers or {}).items()}
+        entry = mcphub.add_server({**body.model_dump(), "env": env, "headers": hdr})
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "server": {k: v for k, v in entry.items() if k not in ("env", "headers")}}
+
+
+@app.delete("/api/mcp/{name}", dependencies=[Depends(auth)])
+async def mcp_remove(name: str) -> dict:
+    ok = mcphub.remove_server(name)
+    await mcphub.REGISTRY.close_all()
+    return {"ok": ok}
+
+
+@app.get("/api/mcp/status", dependencies=[Depends(auth)])
+async def mcp_status() -> dict:
+    rows = await mcphub.REGISTRY.status()
+    return {"servers": rows, "ok": sum(1 for r in rows if r["ok"])}
+
+
+@app.get("/api/mcp/tools", dependencies=[Depends(auth)])
+async def mcp_tools(name: str = Query(default="")) -> dict:
+    if name:
+        try:
+            tools = await mcphub.REGISTRY.list_tools(name)
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(status_code=502, detail=f"{type(e).__name__}: {e}")
+        return {"server": name, "tools": tools}
+    return {"tools": await mcphub.REGISTRY.all_tools()}
+
+
+class McpCallIn(BaseModel):
+    server: str
+    tool: str
+    args: dict = Field(default_factory=dict)
+
+
+@app.post("/api/mcp/call", dependencies=[Depends(auth)])
+async def mcp_call(body: McpCallIn) -> dict:
+    out = await mcphub.REGISTRY.call_tool(body.server, body.tool, body.args)
+    return {"ok": not out.startswith("ERROR"), "output": engine.cut(out, 8000)}
+
+
+# ---- 2. provider presets ----
+
+@app.get("/api/provider/presets", dependencies=[Depends(auth)])
+def provider_presets() -> dict:
+    return {"presets": providers.PRESETS, "env": providers.check_env()}
+
+
+# ---- 3. persona ----
+
+class PersonaIn(BaseModel):
+    name: str
+    desc: str = ""
+    prompt: str = ""
+    temperature: float | None = None
+
+
+@app.get("/api/personas", dependencies=[Depends(auth)])
+def personas() -> dict:
+    return {"personas": features2.personas_list()}
+
+
+@app.post("/api/personas", dependencies=[Depends(auth)])
+def persona_save(body: PersonaIn) -> dict:
+    try:
+        p = features2.persona_save(body.model_dump())
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "persona": p}
+
+
+@app.delete("/api/personas/{name}", dependencies=[Depends(auth)])
+def persona_delete(name: str) -> dict:
+    return {"ok": features2.persona_delete(name)}
+
+
+class PersonaPickIn(BaseModel):
+    session_id: str = "default"
+    persona: str = "default"
+
+
+@app.post("/api/personas/use", dependencies=[Depends(auth)])
+def persona_use(body: PersonaPickIn) -> dict:
+    s = get_session(body.session_id)
+    p = features2.persona_get(body.persona)
+    if not p:
+        raise HTTPException(status_code=404, detail="persona tidak ada")
+    s.persona = p["name"]
+    s.temperature = p.get("temperature")
+    return {"ok": True, "session_id": s.id, "persona": s.persona,
+            "temperature": s.temperature}
+
+
+# ---- 4. memory ----
+
+@app.get("/api/memory/{sid}", dependencies=[Depends(auth)])
+def memory_get(sid: str) -> dict:
+    return features2.memory_get(sid)
+
+
+class MemoryIn(BaseModel):
+    summary: str
+
+
+@app.post("/api/memory/{sid}", dependencies=[Depends(auth)])
+def memory_set(sid: str, body: MemoryIn) -> dict:
+    return {"ok": True, **features2.memory_set(sid, body.summary, 0)}
+
+
+@app.delete("/api/memory/{sid}", dependencies=[Depends(auth)])
+def memory_clear(sid: str) -> dict:
+    features2.memory_clear(sid)
+    return {"ok": True}
+
+
+# ---- 5. scheduler ----
+
+class ScheduleIn(BaseModel):
+    id: str | None = None
+    name: str = "Tugas"
+    cron: str
+    prompt: str
+    session_id: str = "default"
+    enabled: bool = True
+
+
+@app.get("/api/schedules", dependencies=[Depends(auth)])
+def schedules() -> dict:
+    return {"schedules": features2.schedules_list()}
+
+
+@app.post("/api/schedules", dependencies=[Depends(auth)])
+def schedule_save(body: ScheduleIn) -> dict:
+    try:
+        job = features2.schedule_save(body.model_dump())
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "job": job}
+
+
+@app.delete("/api/schedules/{jid}", dependencies=[Depends(auth)])
+def schedule_delete(jid: str) -> dict:
+    return {"ok": features2.schedule_delete(jid)}
+
+
+# ---- 6. webhooks ----
+
+class WebhookIn(BaseModel):
+    id: str | None = None
+    name: str = "Webhook"
+    url: str
+    events: list[str] = Field(default_factory=lambda: ["done"])
+    enabled: bool = True
+
+
+@app.get("/api/webhooks", dependencies=[Depends(auth)])
+def webhooks() -> dict:
+    return {"webhooks": features2.webhooks_list()}
+
+
+@app.post("/api/webhooks", dependencies=[Depends(auth)])
+def webhook_save(body: WebhookIn) -> dict:
+    try:
+        h = features2.webhook_save(body.model_dump())
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "webhook": h}
+
+
+@app.delete("/api/webhooks/{hid}", dependencies=[Depends(auth)])
+def webhook_delete(hid: str) -> dict:
+    return {"ok": features2.webhook_delete(hid)}
+
+
+class WebhookTestIn(BaseModel):
+    event: str = "test"
+    payload: dict = Field(default_factory=dict)
+
+
+@app.post("/api/webhooks/test", dependencies=[Depends(auth)])
+def webhook_test(body: WebhookTestIn) -> dict:
+    sent = features2.webhook_fire(body.event, body.payload or {"message": "uji dari Myosa"})
+    return {"ok": sent > 0, "sent": sent}
+
+
+# ---- 7. pencarian riwayat ----
+
+@app.get("/api/search", dependencies=[Depends(auth)])
+def search(q: str = Query(..., min_length=1), limit: int = Query(default=30, ge=1, le=100)) -> dict:
+    rows = features2.search_history(q, limit)
+    return {"query": q, "count": len(rows), "results": rows}
+
+
+# ---- 8. statistik pemakaian ----
+
+@app.get("/api/stats", dependencies=[Depends(auth)])
+def stats() -> dict:
+    return features2.usage_stats()
+
+
+class StatsIn(BaseModel):
+    model: str = ""
+    tokens_in: int = 0
+    tokens_out: int = 0
+    session_id: str = ""
+
+
+@app.post("/api/stats/record", dependencies=[Depends(auth)])
+def stats_record(body: StatsIn) -> dict:
+    return {"ok": True, **features2.usage_record(body.model, body.tokens_in,
+                                                 body.tokens_out, body.session_id)}
+
+
+# ---- 9. backup & restore ----
+
+@app.get("/api/backups", dependencies=[Depends(auth)])
+def backups() -> dict:
+    return {"backups": features2.backup_list()}
+
+
+@app.post("/api/backups", dependencies=[Depends(auth)])
+def backup_create(include_secrets: bool = Query(default=False)) -> dict:
+    return features2.backup_create(include_secrets=include_secrets)
+
+
+class RestoreIn(BaseModel):
+    file: str
+
+
+@app.post("/api/backups/restore", dependencies=[Depends(auth)])
+def backup_restore(body: RestoreIn) -> dict:
+    try:
+        return features2.backup_restore(body.file)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# ---- 10. vault + izin per-tool ----
+
+class VaultIn(BaseModel):
+    name: str
+    value: str
+
+
+@app.get("/api/vault", dependencies=[Depends(auth)])
+def vault_list() -> dict:
+    return {"keys": features2.vault_list()}
+
+
+@app.post("/api/vault", dependencies=[Depends(auth)])
+def vault_set(body: VaultIn) -> dict:
+    try:
+        return features2.vault_set(body.name, body.value)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/vault/{name}", dependencies=[Depends(auth)])
+def vault_delete(name: str) -> dict:
+    return {"ok": features2.vault_delete(name)}
+
+
+class ToolPermIn(BaseModel):
+    tool: str
+    mode: str
+
+
+@app.get("/api/tool-perms", dependencies=[Depends(auth)])
+def tool_perms() -> dict:
+    return {"perms": features2.tool_perms_get()}
+
+
+@app.post("/api/tool-perms", dependencies=[Depends(auth)])
+def tool_perm_set(body: ToolPermIn) -> dict:
+    try:
+        return features2.tool_perm_set(body.tool, body.mode)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
 
 @app.exception_handler(HTTPException)
 async def http_err(request, exc: HTTPException):
