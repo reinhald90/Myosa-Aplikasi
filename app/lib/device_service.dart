@@ -69,6 +69,15 @@ class DeviceService extends ChangeNotifier {
     }
   }
 
+  /// Matikan penanda kendali di layar HP (overlay aksesibilitas).
+  Future<void> endControl() async {
+    try {
+      await _channel.invokeMethod('endControl');
+    } catch (_) {}
+    controlling = false;
+    notifyListeners();
+  }
+
   Future<void> openSettings() async {
     try {
       await _channel.invokeMethod('openSettings');

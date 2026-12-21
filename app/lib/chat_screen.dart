@@ -69,6 +69,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    _islandTimer?.cancel();
     widget.controller.removeListener(_onState);
     _scroll.removeListener(_onScroll);
     _input.dispose();
@@ -89,6 +90,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _onState() {
     if (!mounted) return;
+    _scheduleIslandOff();
     setState(() {});
     if (_autoScroll) _jumpToBottom();
   }
@@ -295,14 +297,22 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// True selama Myosa masih mengendalikan HP.
   ///
-  /// Bukan hanya saat bubble `phone` berstatus pending: agent bisa berpikir
-  /// beberapa detik di antara aksi. Island bertahan sampai tidak ada aksi
-  /// phone selama [_phoneIdle] (atau sampai giliran selesai).
+  /// v3.3.0: island TIDAK boleh menempel lama setelah kendali selesai.
+  ///  * selama agent masih bekerja (`busy`): tampil bila ada aksi phone baru
+  ///    atau perangkat melaporkan controlling;
+  ///  * setelah giliran selesai: hanya masa tenggang singkat [_phoneIdle]
+  ///    (5 dtk) lalu hilang.
   bool get _phoneActive {
     if (widget.controller.phoneControl) return true;
+    if (widget.controller.phoneRecentlyControlled(
+        const Duration(seconds: _phoneIdle))) {
+      return true;
+    }
     final b = _lastPhone;
     if (b == null) return false;
     if (b.pending) return true;
+    // Setelah giliran selesai island langsung mati (bukan menunggu 45 dtk).
+    if (!widget.controller.busy) return false;
     final ts = b.ts;
     if (ts == null) return false;
     final umur = DateTime.now().difference(ts).inSeconds;
@@ -329,7 +339,25 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   /// Lama island bertahan setelah aksi phone terakhir (detik).
-  static const int _phoneIdle = 45;
+  static const int _phoneIdle = 5;
+
+  Timer? _islandTimer;
+
+  /// Jadwalkan rebuild supaya island hilang sendiri saat masa tenggang habis.
+  void _scheduleIslandOff() {
+    _islandTimer?.cancel();
+    if (!_phoneActive) return;
+    _islandTimer = Timer(const Duration(seconds: _phoneIdle + 1), () {
+      if (!mounted) return;
+      if (widget.controller.phoneRecentlyControlled(
+          const Duration(seconds: _phoneIdle))) {
+        _scheduleIslandOff();
+        return;
+      }
+      widget.controller.clearPhoneControl();
+      setState(() {});
+    });
+  }
 
   // ---------------------------------------------------------------- pencarian
   /// Pencarian di dalam percakapan: filter bubble + sorot kemunculan.
@@ -536,6 +564,11 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
+    if (_phoneActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scheduleIslandOff();
+      });
+    }
     final bubbles = c.bubbles;
 
     return GestureDetector(

@@ -31,8 +31,13 @@ import android.widget.TextView
 class MyosaControlOverlay(private val ctx: Context) {
 
     companion object {
-        /** Overlay bertahan 45 detik setelah aksi terakhir (agent bisa berpikir lama). */
-        const val HIDE_AFTER_MS = 45000L
+        /**
+         * Overlay bertahan singkat setelah aksi terakhir. Dulu 45 detik: user
+         * mengeluh island "mengganggu" karena masih tampil lama setelah agent
+         * selesai mengendalikan HP. Agent yang berpikir lama bisa memicu
+         * notifyAction lagi saat aksi berikutnya datang.
+         */
+        const val HIDE_AFTER_MS = 12000L
         private const val BG = 0xF01C1D20.toInt()
         private const val ACCENT = 0xFF7C6CF0.toInt()
         private const val TEXT = 0xFFE4E4E6.toInt()
@@ -69,9 +74,19 @@ class MyosaControlOverlay(private val ctx: Context) {
     var startedAt: Long = 0
         private set
 
+    /** Token generasi: runnable hide lama tidak boleh menghapus overlay baru. */
+    @Volatile
+    private var generation: Long = 0
+
     private val hideRunnable = Runnable {
-        active = false
-        removeView()
+        // hanya sembunyikan bila tidak ada aksi baru sejak dijadwalkan
+        if (System.currentTimeMillis() - lastActionAt >= HIDE_AFTER_MS - 500) {
+            active = false
+            startedAt = 0L
+            actionCount = 0
+            handler.removeCallbacks(pulseRunnable)
+            removeView()
+        }
     }
 
     private val pulseRunnable = object : Runnable {
@@ -106,6 +121,7 @@ class MyosaControlOverlay(private val ctx: Context) {
         lastActionAt = System.currentTimeMillis()
         if (reset || startedAt == 0L) startedAt = lastActionAt
         actionCount += 1
+        generation += 1
         post {
             active = true
             if (view == null) addView()
@@ -115,6 +131,20 @@ class MyosaControlOverlay(private val ctx: Context) {
             handler.postDelayed(hideRunnable, HIDE_AFTER_MS)
             handler.removeCallbacks(pulseRunnable)
             handler.post(pulseRunnable)
+        }
+    }
+
+    /** Kendali selesai (giliran agent berakhir): hilangkan overlay sekarang. */
+    fun endControl() {
+        generation += 1
+        post {
+            active = false
+            startedAt = 0L
+            actionCount = 0
+            lastAction = ""
+            handler.removeCallbacks(hideRunnable)
+            handler.removeCallbacks(pulseRunnable)
+            removeView()
         }
     }
 

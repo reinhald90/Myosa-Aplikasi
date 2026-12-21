@@ -37,6 +37,27 @@ class ChatController extends ChangeNotifier {
   /// Island tetap tampil walau bubble tool phone belum datang dari server.
   bool phoneControl = false;
 
+  /// Kapan kendali HP terakhir terlihat aktif (untuk masa tenggang island).
+  DateTime? phoneControlSeenAt;
+
+  /// True bila kendali baru saja berakhir (<= grace) — island menunggu sebentar
+  /// supaya tidak berkedip di antara dua aksi, lalu hilang.
+  bool phoneRecentlyControlled(Duration grace) {
+    final t = phoneControlSeenAt;
+    if (t == null) return false;
+    return DateTime.now().difference(t) <= grace;
+  }
+
+  /// Paksa matikan penanda kendali (dipanggil saat giliran selesai / Stop).
+  void clearPhoneControl() {
+    if (!phoneControl && phoneAction.isEmpty && phoneHistory.isEmpty) return;
+    phoneControl = false;
+    phoneAction = '';
+    phoneHistory.clear();
+    phoneControlSeenAt = null;
+    notifyListeners();
+  }
+
   /// Aksi terakhir yang dilaporkan perangkat (mis. "tap 540,1200").
   String phoneAction = '';
 
@@ -48,6 +69,7 @@ class ChatController extends ChangeNotifier {
     final changed = phoneControl != active ||
         (action.isNotEmpty && action != phoneAction);
     phoneControl = active;
+    if (active) phoneControlSeenAt = DateTime.now();
     if (action.isNotEmpty) {
       phoneAction = action;
       if (!phoneHistory.contains(action)) {

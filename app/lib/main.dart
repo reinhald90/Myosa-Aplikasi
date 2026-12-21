@@ -160,6 +160,8 @@ class _RootShellState extends State<RootShell> {
   }
 
   /// Teruskan status kendali HP dari DeviceService ke chat (Dynamic Island).
+  bool _wasBusy = false;
+
   void _onDevice() {
     if (!mounted) return;
     final act = _device.log.isNotEmpty ? _device.log.last : '';
@@ -167,8 +169,17 @@ class _RootShellState extends State<RootShell> {
     setState(() {});
   }
 
+  /// Giliran selesai / Stop: matikan overlay HP + island segera.
+  void _onChatEnd() {
+    _device.endControl();
+    _chat.clearPhoneControl();
+    if (mounted) setState(() {});
+  }
+
   void _onChat() {
     if (!mounted) return;
+    if (_wasBusy && !_chat.busy) _onChatEnd();
+    _wasBusy = _chat.busy;
     FailoverManager.instance.busy = _chat.busy;
     if (_chat.workdir != _workdir) setState(() => _workdir = _chat.workdir);
   }

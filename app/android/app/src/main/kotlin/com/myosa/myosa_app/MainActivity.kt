@@ -149,6 +149,11 @@ class MainActivity : FlutterActivity() {
 
     private fun dispatch(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+                "endControl" -> {
+                    MyosaAccessibilityService.endOverlay()
+                    result.success(true)
+                }
+
             "status" -> result.success(mapOf(
                 "enabled" to isAccessibilityEnabled(),
                 "running" to (MyosaAccessibilityService.instance != null),

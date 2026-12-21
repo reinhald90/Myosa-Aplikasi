@@ -30,6 +30,11 @@ class MyosaAccessibilityService : AccessibilityService() {
         var overlay: MyosaControlOverlay? = null
 
         fun overlayActive(): Boolean = overlay?.active == true
+
+        /** Dipanggil saat giliran agent selesai: matikan penanda kendali. */
+        fun endOverlay() {
+            overlay?.endControl()
+        }
     }
 
     override fun onServiceConnected() {
