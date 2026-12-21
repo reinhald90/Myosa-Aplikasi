@@ -6,6 +6,10 @@ server ini. Dokumen ini menjelaskan instalasi, arsitektur, dan batas nyata.
 **Versi aplikasi saat ini: 1.5.1 (build 9)** — codename *Navigation Rail & Markdown Fix*.
 APK rilis: `myosa-agent-1.5.1.apk` (sha256 `d2a5e2964dde2ea3d6395b84584dad043163aed550cf678ca0182aa34afc1277`).
 
+**Unduh APK (publik):** https://github.com/reinhald90/Myosa-Rilis/releases/latest
+Repo ini bersifat **privat**, jadi halaman Release-nya tidak bisa diakses publik;
+APK didistribusikan lewat repo publik `Myosa-Rilis`.
+
 ### Backend 2.0.0 — percepatan respons
 
 - **uvloop + httptools** diaktifkan lewat service systemd
