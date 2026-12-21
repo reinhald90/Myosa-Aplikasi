@@ -1959,6 +1959,7 @@ class _ComposerState extends State<_Composer> {
                         child: TextField(
                           key: const ValueKey('composer-field'),
                           controller: widget.controller,
+                          readOnly: widget.busy,
                           minLines: 1,
                           maxLines: 4,
                           textCapitalization: TextCapitalization.sentences,
@@ -1967,9 +1968,11 @@ class _ComposerState extends State<_Composer> {
                           style: const TextStyle(
                               fontSize: 14, height: 1.4, color: Ag.text),
                           decoration: InputDecoration(
-                            hintText: widget.draft.isEmpty
-                                ? 'Tanya Myosa…'
-                                : 'Tambah keterangan untuk lampiran…',
+                            hintText: widget.busy
+                                ? 'Tunggu sebentar…'
+                                : (widget.draft.isEmpty
+                                    ? 'Tanya Myosa…'
+                                    : 'Tambah keterangan untuk lampiran…'),
                             hintStyle:
                                 const TextStyle(color: Ag.dimmer, fontSize: 14),
                             border: InputBorder.none,
