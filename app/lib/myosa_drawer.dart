@@ -137,8 +137,11 @@ class _MyosaDrawerState extends State<MyosaDrawer> {
     final st = AgentSettings.instance;
 
     return Drawer(
-      backgroundColor: Ag.bgRaised,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+      width: 300,
+      backgroundColor: Ag.panel,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.horizontal(right: Radius.circular(Ds.rXl)),
+      ),
       child: SafeArea(
         child: Column(
           children: [
@@ -174,6 +177,13 @@ class _MyosaDrawerState extends State<MyosaDrawer> {
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 children: [
                   _item(Icons.add_comment_outlined, 'New Chat', NavTarget.newChat),
+
+                  _divider('Navigasi'),
+                  _item(Icons.chat_bubble_outline, 'Chat', NavTarget.newChat),
+                  _item(Icons.memory_outlined, 'Agent', NavTarget.agent),
+                  _item(Icons.folder_outlined, 'Files', NavTarget.files),
+                  _item(Icons.code_outlined, 'Term', NavTarget.terminal),
+                  _item(Icons.phone_android_outlined, 'Phone', NavTarget.phone),
                   _item(Icons.history, 'Chat History', NavTarget.chatHistory,
                       trailing: Text('${_chats.length}',
                           style: const TextStyle(

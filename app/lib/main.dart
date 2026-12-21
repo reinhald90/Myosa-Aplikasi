@@ -16,7 +16,6 @@ import 'history_models.dart';
 import 'models.dart';
 import 'myosa_drawer.dart';
 import 'notif_service.dart';
-import 'nav_rail.dart';
 import 'provider_screen.dart';
 import 'secondary_screen.dart';
 import 'settings_screen.dart';
@@ -293,6 +292,9 @@ class _RootShellState extends State<RootShell> {
 
     final isChat = _view == NavTarget.newChat;
 
+    // Layar penuh: tidak ada sidebar permanen maupun bottom nav.
+    // Semua navigasi (Chat, Agent, Files, Term, Phone + riwayat) ada di
+    // Navigation Drawer yang muncul lewat swipe tepi kiri atau tombol menu.
     return Scaffold(
       key: _scaffold,
       backgroundColor: Ag.bg,
@@ -303,43 +305,9 @@ class _RootShellState extends State<RootShell> {
         currentTitle: _sessionTitle,
         activeTarget: _view,
       ),
-      body: LayoutBuilder(
-        builder: (context, c) {
-          final lebar = c.maxWidth >= 700;
-          final isi = isChat ? _chatView() : _paneView();
-          if (lebar) {
-            // Layar lebar: rail di kiri.
-            return SafeArea(
-              bottom: false,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  IconRail(
-                    active: _view,
-                    online: _chat.state == ConnState.online,
-                    onTap: (t) => setState(() => _view = t),
-                    onOpenDrawer: () => _scaffold.currentState?.openDrawer(),
-                  ),
-                  Expanded(child: isi),
-                ],
-              ),
-            );
-          }
-          // Ponsel: chat mendapat seluruh lebar, navigasi di bawah.
-          return SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                Expanded(child: isi),
-                AppBottomNav(
-                  active: _view,
-                  onTap: (t) => setState(() => _view = t),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
+      body: isChat
+          ? SafeArea(bottom: false, child: _chatView())
+          : SafeArea(child: _paneView()),
     );
   }
 
@@ -377,6 +345,7 @@ class _RootShellState extends State<RootShell> {
         _PaneHeader(
           title: _titleOf(_view),
           onBack: () => setState(() => _view = NavTarget.newChat),
+          onMenu: () => _scaffold.currentState?.openDrawer(),
         ),
         Expanded(child: body),
       ],
@@ -384,43 +353,57 @@ class _RootShellState extends State<RootShell> {
   }
 }
 
-/// Header layar non-chat: tombol kembali + judul (menu sudah ada di rail).
+/// Header layar non-chat: tombol menu (drawer) + kembali + judul.
 class _PaneHeader extends StatelessWidget {
   const _PaneHeader({
     required this.title,
     required this.onBack,
+    required this.onMenu,
   });
 
   final String title;
   final VoidCallback onBack;
+  final VoidCallback onMenu;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-      decoration: const BoxDecoration(
-        color: Ag.bgRaised,
-        border: Border(bottom: BorderSide(color: Ag.line)),
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: onBack,
-            icon: const Icon(Icons.arrow_back, size: 18),
-            color: Ag.dim,
-            tooltip: 'Kembali ke chat',
-            splashRadius: 18,
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-          ),
-          const SizedBox(width: 2),
-          Text(title,
-              style: const TextStyle(
-                  fontSize: 12.5, fontWeight: FontWeight.w600, color: Ag.text)),
-          const Spacer(),
-          Image.asset('assets/img/myosa_logo.png',
-              width: 18, filterQuality: FilterQuality.medium),
-          const SizedBox(width: 8),
-        ],
+    return SizedBox(
+      height: 52,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Row(
+          children: [
+            IconButton(
+              onPressed: onMenu,
+              icon: const Icon(Icons.menu_rounded, size: 21),
+              color: Ag.dim,
+              tooltip: 'Menu',
+              splashRadius: 18,
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+              padding: EdgeInsets.zero,
+            ),
+            IconButton(
+              onPressed: onBack,
+              icon: const Icon(Icons.arrow_back_rounded, size: 19),
+              color: Ag.dim,
+              tooltip: 'Kembali ke chat',
+              splashRadius: 18,
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 40),
+              padding: EdgeInsets.zero,
+            ),
+            const SizedBox(width: 2),
+            Expanded(
+              child: Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600, color: Ag.text)),
+            ),
+            Image.asset('assets/img/myosa_logo.png',
+                width: 20, filterQuality: FilterQuality.medium),
+            const SizedBox(width: 8),
+          ],
+        ),
       ),
     );
   }

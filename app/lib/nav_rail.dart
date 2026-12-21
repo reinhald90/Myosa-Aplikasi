@@ -15,10 +15,12 @@ import 'theme.dart';
 class AppNav {
   const AppNav._();
 
+  /// v2.0.0: semua navigasi (Chat, Agent, Files, Term, Phone) ada di drawer.
   static const List<NavItem> utama = [
     NavItem(NavTarget.newChat, Icons.chat_bubble_outline, Icons.chat_bubble, 'Chat'),
     NavItem(NavTarget.agent, Icons.memory_outlined, Icons.memory, 'Agent'),
     NavItem(NavTarget.files, Icons.folder_outlined, Icons.folder, 'Files'),
+    NavItem(NavTarget.terminal, Icons.code_outlined, Icons.code, 'Term'),
     NavItem(NavTarget.phone, Icons.phone_android_outlined, Icons.phone_android, 'Phone'),
   ];
 

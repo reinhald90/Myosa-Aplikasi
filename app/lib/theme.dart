@@ -4,11 +4,17 @@ import 'design_tokens.dart';
 /// Palet IDE-style: charcoal padat, aksen violet terbatas, garis tipis.
 class Ag {
   // permukaan (kontras halus, bukan gradien)
-  static const bg = Color(0xFF17181A);
-  static const bgRaised = Color(0xFF1C1D20);
-  static const panel = Color(0xFF1E1F23);
-  static const panelHi = Color(0xFF25272C);
-  static const field = Color(0xFF141517);
+  // v2.0.0: latar utama #121214 dan kartu/kapsul #1E1E22 ala aplikasi AI modern.
+  static const bg = Color(0xFF121214);
+  static const bgRaised = Color(0xFF18181B);
+  static const panel = Color(0xFF1E1E22);
+  static const panelHi = Color(0xFF26262B);
+  static const field = Color(0xFF1E1E22);
+
+  // warna lama dipertahankan agar pemanggil lama tetap kompilasi.
+  static const bgLegacy = Color(0xFF17181A);
+  static const card = panel; // kartu & kapsul input
+  static const composer = panel;
 
   // garis tipis
   static const line = Color(0xFF2C2E34);

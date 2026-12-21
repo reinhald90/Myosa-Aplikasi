@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'agent_models.dart';
 import 'api.dart';
 import 'attachment_model.dart';
 import 'attachment_view.dart';
@@ -458,7 +459,6 @@ class _ChatScreenState extends State<ChatScreen> {
       child: Column(
         children: [
           _Header(
-            title: _title,
             online: c.state == ConnState.online,
             busy: c.busy,
             status: c.statusText,
@@ -467,6 +467,7 @@ class _ChatScreenState extends State<ChatScreen> {
             onMenu: widget.onOpenDrawer,
             onNew: () => widget.onSessionChanged?.call(),
             onMore: _openPalette,
+            onStatusTap: _showStatus,
           ),
           if (_searchOn)
             ChatSearchBar(
@@ -498,10 +499,7 @@ class _ChatScreenState extends State<ChatScreen> {
             child: Stack(
               children: [
                 bubbles.isEmpty
-                    ? _EmptyChat(onPick: (t) {
-                        _input.text = t;
-                        _send();
-                      })
+                    ? const _EmptyChat()
                     : ListView.builder(
                         controller: _scroll,
                         keyboardDismissBehavior:
@@ -548,6 +546,11 @@ class _ChatScreenState extends State<ChatScreen> {
               );
             },
           ),
+          if (bubbles.isEmpty)
+            _SuggestionStrip(onPick: (t) {
+              _input.text = t;
+              _send();
+            }),
           _Composer(
             controller: _input,
             chat: c,
@@ -565,119 +568,274 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  /// Lembar rincian status server saat pil "Myosa AI" diketuk.
+  void _showStatus() {
+    final c = widget.controller;
+    final online = c.state == ConnState.online;
+    final perm = AgentSettings.instance.perm;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Ag.panel,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(Ds.rLg)),
+      ),
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: online ? Ag.sage : Ag.danger,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Text('Status server',
+                      style: TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w700, color: Ag.text)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              StatRow('koneksi', online ? 'online' : c.statusText,
+                  valueColor: online ? Ag.sage : Ag.danger),
+              StatRow('izin', 'L$perm ${perm == 1 ? 'normal' : ''}'.trim()),
+              StatRow('model', Api.instance.model),
+              StatRow('server',
+                  Uri.tryParse(Api.instance.cfg.httpBase)?.host ?? '-'),
+              StatRow('judul', _title),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _snack(String m) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
   }
 }
 
-/// Header minimal: hamburger, logo, judul percakapan, status agent.
+/// Header ramping ala aplikasi AI modern:
+///  * kiri  : SATU tombol menu (membuka drawer) + logo kecil
+///  * tengah: pil status "Myosa AI" (titik hijau = server siap) + "L1 normal",
+///            bisa diketuk untuk membuka rincian status server
+///  * kanan : satu tombol utama "Obrolan baru"
 class _Header extends StatelessWidget {
   const _Header({
-    required this.title,
     required this.online,
     required this.busy,
     required this.status,
     required this.onMenu,
     required this.onNew,
     this.onMore,
+    this.onStatusTap,
     this.controlling = false,
   });
 
-  final String title;
   final bool online;
   final bool busy;
   final String status;
   final VoidCallback onMenu;
   final VoidCallback onNew;
   final VoidCallback? onMore;
+  final VoidCallback? onStatusTap;
   final bool controlling;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final ready = online && !busy && !controlling;
+    final dotColor = controlling || busy
+        ? Ag.violet
+        : (online ? Ag.sage : Ag.danger);
+    final sub = controlling
+        ? 'mengontrol layar HP'
+        : (busy ? 'berpikir…' : (online ? 'server siap' : (status.isEmpty ? 'offline' : status)));
+
+    return SizedBox(
       height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      decoration: const BoxDecoration(
-        color: Ag.bgRaised,
-        border: Border(bottom: BorderSide(color: Ag.line)),
-      ),
-      child: Row(
-        children: [
-          Semantics(
-            button: true,
-            label: 'Menu',
-            child: IconButton(
-              onPressed: onMenu,
-              icon: const Icon(Icons.menu, size: 20),
-              color: Ag.dim,
-              tooltip: 'Menu',
-              splashRadius: 18,
-              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Row(
+          children: [
+            // ---- kiri: satu-satunya tombol menu (buka drawer)
+            Semantics(
+              button: true,
+              label: 'Menu',
+              child: IconButton(
+                key: const ValueKey('btn-menu'),
+                onPressed: onMenu,
+                icon: const Icon(Icons.menu_rounded, size: 22),
+                color: Ag.dim,
+                tooltip: 'Menu',
+                splashRadius: 20,
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                padding: EdgeInsets.zero,
+              ),
             ),
-          ),
-          MyosaAvatar(size: 28, active: busy || controlling),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w600, color: Ag.text),
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Flexible(
-                      child: StatusPill(
-                        label: controlling
-                            ? 'mengontrol layar HP'
-                            : (busy ? 'berpikir…' : (online ? 'online' : status)),
-                        color: controlling || busy
-                            ? Ag.violet
-                            : (online ? Ag.sage : Ag.danger),
-                        compact: true,
+            // ---- tengah: pil status yang bisa diketuk
+            Expanded(
+              child: Center(
+                child: Semantics(
+                  button: true,
+                  label: 'Status server: $sub',
+                  child: Pressable(
+                    onTap: onStatusTap,
+                    borderRadius: Ds.brPill,
+                    child: Container(
+                      key: const ValueKey('status-pill'),
+                      constraints: const BoxConstraints(maxWidth: 230),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Ag.panel,
+                        borderRadius: Ds.brPill,
+                        border: Border.all(color: Ag.line, width: 1),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          MyosaAvatar(size: 20, active: busy || controlling),
+                          const SizedBox(width: 7),
+                          const Flexible(
+                            child: Text(
+                              'Myosa AI',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: Ag.text,
+                                letterSpacing: -.1,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Container(
+                            key: const ValueKey('status-dot'),
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: dotColor,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(width: 1, height: 11, color: Ag.lineHi),
+                          const SizedBox(width: 6),
+                          Text(
+                            'L1 normal',
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontFamily: Ag.mono,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w600,
+                              color: ready ? Ag.violet : Ag.dim,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              ],
+              ),
             ),
-          ),
-          IconButton(
-            onPressed: onNew,
-            icon: const Icon(Icons.add_comment_outlined, size: 18),
-            color: Ag.dim,
-            tooltip: 'Chat baru',
-            splashRadius: 18,
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-          ),
-          if (onMore != null)
-            IconButton(
-              onPressed: onMore,
-              icon: const Icon(Icons.more_vert_rounded, size: 18),
-              color: Ag.dim,
-              tooltip: 'Aksi lain',
-              splashRadius: 18,
-              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            // ---- kanan: satu tombol utama "Obrolan baru"
+            Semantics(
+              button: true,
+              label: 'Obrolan baru',
+              child: IconButton(
+                key: const ValueKey('btn-new-chat'),
+                onPressed: onNew,
+                icon: const Icon(Icons.edit_square, size: 20),
+                color: Ag.text,
+                tooltip: 'Obrolan baru',
+                splashRadius: 20,
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                padding: EdgeInsets.zero,
+              ),
             ),
-        ],
+            if (onMore != null)
+              Semantics(
+                button: true,
+                label: 'Aksi lain',
+                child: IconButton(
+                  key: const ValueKey('btn-more'),
+                  onPressed: onMore,
+                  icon: const Icon(Icons.more_horiz_rounded, size: 20),
+                  color: Ag.dimmer,
+                  tooltip: 'Aksi lain',
+                  splashRadius: 20,
+                  constraints: const BoxConstraints(minWidth: 34, minHeight: 44),
+                  padding: EdgeInsets.zero,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// Layar kosong: logo resmi, sapaan singkat, dan saran perintah.
+/// Layar kosong (welcome state): logo di tengah, sapaan singkat.
+/// Kartu saran ada di [_SuggestionStrip] tepat di atas kolom input.
 class _EmptyChat extends StatelessWidget {
-  const _EmptyChat({required this.onPick});
+  const _EmptyChat();
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: (c.maxHeight - 24).clamp(0, double.infinity)),
+          child: const Center(
+            child: FadeSlideIn(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  MyosaAvatar(size: 76),
+                  SizedBox(height: 18),
+                  Text(
+                    'Halo, ada yang bisa dibantu di server?',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                      color: Ag.text,
+                      letterSpacing: -.3,
+                      height: 1.3,
+                    ),
+                  ),
+                  SizedBox(height: 8),
+                  Text(
+                    'Myosa AI bekerja langsung di servermu.\nTanya apa saja, atau pilih saran di bawah.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12.5, color: Ag.dimmer, height: 1.55),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Deretan kartu saran yang dapat digeser horizontal (carousel), diletakkan
+/// tepat di atas kolom input agar layar utama tidak penuh sesak.
+class _SuggestionStrip extends StatelessWidget {
+  const _SuggestionStrip({required this.onPick});
   final void Function(String) onPick;
 
-  static const _saran = <({IconData icon, String title, String ask})>[
+  static const _saranPrompt = <({IconData icon, String title, String ask})>[
     (
       icon: Icons.folder_open_rounded,
       title: 'Ringkas folder /root',
@@ -702,60 +860,47 @@ class _EmptyChat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 34, 20, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const FadeSlideIn(
-            child: Center(
-              child: Column(
+    return SizedBox(
+      height: 52,
+      child: ListView.separated(
+        key: const ValueKey('saran-strip'),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+        physics: const BouncingScrollPhysics(),
+        itemCount: _saranPrompt.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (_, i) {
+          final s = _saranPrompt[i];
+          return Pressable(
+            onTap: () => onPick(s.ask),
+            borderRadius: Ds.brPill,
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 210),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Ag.panel,
+                borderRadius: Ds.brPill,
+                border: Border.all(color: Ag.line, width: 1),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  MyosaAvatar(size: 74),
-                  SizedBox(height: 16),
-                  Text(
-                    'Halo, saya Myosa',
-                    style: TextStyle(
-                        fontSize: 18.5,
-                        fontWeight: FontWeight.w700,
-                        color: Ag.text,
-                        letterSpacing: -.3),
-                  ),
-                  SizedBox(height: 6),
-                  Text(
-                    'Agen AI yang bekerja langsung di servermu.\nTanya apa saja, atau mulai dari saran di bawah.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                        fontSize: 12.5, color: Ag.dimmer, height: 1.55),
-                  ),
-                  SizedBox(height: 14),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      StatusPill(label: 'server siap', color: Ag.sage, compact: true),
-                      SizedBox(width: 6),
-                      StatusPill(label: 'L1 normal', color: Ag.violet, compact: true),
-                    ],
+                  Icon(s.icon, size: 15, color: Ag.violet),
+                  const SizedBox(width: 7),
+                  Flexible(
+                    child: Text(
+                      s.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w600, color: Ag.text),
+                    ),
                   ),
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: 30),
-          const SectionLabel('mulai cepat', icon: Icons.auto_awesome_outlined),
-          ..._saran.asMap().entries.map((e) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: FadeSlideIn(
-                  delay: Duration(milliseconds: 40 * (e.key + 1)),
-                  child: SuggestionCard(
-                    icon: e.value.icon,
-                    title: e.value.title,
-                    subtitle: e.value.ask,
-                    onTap: () => onPick(e.value.ask),
-                  ),
-                ),
-              )),
-        ],
+          );
+        },
       ),
     );
   }
@@ -1267,7 +1412,11 @@ class _ApprovalCardState extends State<_ApprovalCard> {
   }
 }
 
-/// Composer: multiline, tombol lampiran, pratinjau lampiran, kirim/stop.
+/// Composer kapsul melayang (floating pill):
+///  * "+" di kiri dalam kapsul (lampiran / alat cepat)
+///  * teks "Tanya Myosa…" yang melebar otomatis maksimal 4 baris
+///  * tombol kirim (panah atas) di kanan dalam kapsul
+/// Dilengkapi jarak aman SafeArea + IME keyboard.
 class _Composer extends StatefulWidget {
   const _Composer({
     required this.controller,
@@ -1326,75 +1475,106 @@ class _ComposerState extends State<_Composer> {
 
   @override
   Widget build(BuildContext context) {
-    final pad = MediaQuery.of(context).viewInsets.bottom;
-    return Container(
-      padding: EdgeInsets.fromLTRB(10, 8, 10, 8 + pad * 0),
-      decoration: const BoxDecoration(
-        color: Ag.bgRaised,
-        border: Border(top: BorderSide(color: Ag.line)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (widget.draft.isNotEmpty && widget.onRemoveDraft != null)
-            AttachmentPreviewRow(
-              items: widget.draft,
-              onRemove: widget.onRemoveDraft!,
-            ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+    final insets = MediaQuery.of(context).viewInsets.bottom;
+    return Padding(
+      // jarak aman: keyboard (IME) + system navigation bar (SafeArea).
+      // Saat keyboard naik, SafeArea bawah sudah ditangani sistem.
+      padding: EdgeInsets.only(bottom: insets),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              IconButton(
-                onPressed: widget.onAttach,
-                icon: const Icon(Icons.add_circle_outline, size: 21),
-                color: Ag.dimmer,
-                tooltip: 'Lampiran (galeri, kamera, screenshot)',
-                splashRadius: 18,
-                constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
-              ),
-              Expanded(
-                child: Container(
-                  constraints: const BoxConstraints(maxHeight: 170),
-                  decoration: BoxDecoration(
-                    color: Ag.field,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Ag.line),
+              if (widget.draft.isNotEmpty && widget.onRemoveDraft != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: AttachmentPreviewRow(
+                    items: widget.draft,
+                    onRemove: widget.onRemoveDraft!,
                   ),
-                  child: TextField(
-                    controller: widget.controller,
-                    minLines: 1,
-                    maxLines: 8,
-                    textCapitalization: TextCapitalization.sentences,
-                    textInputAction: TextInputAction.newline,
-                    onChanged: (_) => _watch(),
-                    style: const TextStyle(fontSize: 13.5, height: 1.45),
-                    decoration: InputDecoration(
-                      hintText: widget.draft.isEmpty
-                          ? 'Tanya Myosa…'
-                          : 'Tambah keterangan untuk lampiran…',
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      filled: false,
-                      isDense: true,
-                      contentPadding:
-                          const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+                ),
+              Container(
+                key: const ValueKey('composer-pill'),
+                decoration: BoxDecoration(
+                  color: Ag.panel,
+                  borderRadius: BorderRadius.circular(26),
+                  border: Border.all(color: Ag.line, width: 1),
+                  boxShadow: Ds.softShadow(y: 4, blur: 16),
+                ),
+                padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    // "+" lampiran / alat cepat
+                    Semantics(
+                      button: true,
+                      label: 'Lampiran',
+                      child: IconButton(
+                        key: const ValueKey('composer-plus'),
+                        onPressed: widget.onAttach,
+                        icon: const Icon(Icons.add_rounded, size: 22),
+                        color: Ag.dim,
+                        tooltip: 'Lampiran (galeri, kamera, screenshot)',
+                        splashRadius: 18,
+                        constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+                        padding: EdgeInsets.zero,
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 2),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        child: TextField(
+                          key: const ValueKey('composer-field'),
+                          controller: widget.controller,
+                          minLines: 1,
+                          maxLines: 4,
+                          textCapitalization: TextCapitalization.sentences,
+                          textInputAction: TextInputAction.newline,
+                          onChanged: (_) => _watch(),
+                          style: const TextStyle(
+                              fontSize: 14, height: 1.4, color: Ag.text),
+                          decoration: InputDecoration(
+                            hintText: widget.draft.isEmpty
+                                ? 'Tanya Myosa…'
+                                : 'Tambah keterangan untuk lampiran…',
+                            hintStyle:
+                                const TextStyle(color: Ag.dimmer, fontSize: 14),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            filled: false,
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 6),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 1),
+                      child: widget.busy
+                          ? _SendBtn(
+                              icon: Icons.stop_rounded,
+                              danger: true,
+                              onTap: widget.onStop)
+                          : _SendBtn(
+                              icon: Icons.arrow_upward_rounded,
+                              enabled: _hasText && widget.online,
+                              onTap: _hasText && widget.online
+                                  ? widget.onSend
+                                  : null,
+                            ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 6),
-              if (widget.busy)
-                _SendBtn(icon: Icons.stop, danger: true, onTap: widget.onStop)
-              else
-                _SendBtn(
-                  icon: Icons.arrow_upward,
-                  enabled: _hasText && widget.online,
-                  onTap: _hasText && widget.online ? widget.onSend : null,
-                ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1416,21 +1596,24 @@ class _SendBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final on = onTap != null;
-    return InkWell(
-      borderRadius: BorderRadius.circular(6),
-      onTap: onTap,
-      child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 140),
-        opacity: on ? 1 : .35,
-        child: Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: danger ? Ag.danger : (on ? Ag.violet : Ag.panel),
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: on ? Colors.transparent : Ag.line),
+    return Semantics(
+      button: true,
+      label: danger ? 'Hentikan' : 'Kirim',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(Ds.rPill),
+        onTap: onTap,
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 140),
+          opacity: on ? 1 : .35,
+          child: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: danger ? Ag.danger : (on ? Ag.violet : Ag.panelHi),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 19, color: on ? Colors.white : Ag.dim),
           ),
-          child: Icon(icon, size: 18, color: on ? Colors.white : Ag.dim),
         ),
       ),
     );
