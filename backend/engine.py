@@ -795,8 +795,12 @@ def _parse_tool_calls(calls: dict[int, dict]) -> list[dict]:
 
 
 async def _stream_openai(client, model: str, session: Session, emit,
-                         tools: list[dict]) -> tuple[str, str, list[dict], str]:
+                         tools: list[dict], prov: dict | None = None
+                         ) -> tuple[str, str, list[dict], str]:
     """Satu langkah streaming OpenAI-compatible. Kembalikan (teks, pikir, calls, err)."""
+    import providers as _pv
+    if prov and _pv.detect_kind(prov) == "responses":
+        return await _stream_generic("responses", prov, model, session, emit, tools)
     text = ""
     think = ""
     calls: dict[int, dict] = {}
@@ -895,8 +899,9 @@ async def run_turn(client, model: str, session: Session,
                         "message": f"Batas waktu ({MAX_TURN_MINUTES:g} menit) tercapai."})
             break
 
-        if kind == "openai":
-            text, think, calls, err = await _stream_openai(client, model, session, emit, tools)
+        if kind in ("openai", "responses"):
+            text, think, calls, err = await _stream_openai(client, model, session, emit,
+                                                           tools, prov)
         else:
             text, think, calls, err = await _stream_generic(kind, prov, model, session, emit, tools)
         if err:

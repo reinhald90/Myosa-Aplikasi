@@ -157,7 +157,7 @@ def make_client() -> AsyncOpenAI:
     if not key:
         raise HTTPException(status_code=400, detail="API key provider belum diisi di aplikasi")
     kind = providers.detect_kind(prov)
-    if kind in ("anthropic", "gemini"):
+    if kind in ("anthropic", "gemini", "responses"):
         # adaptor providers.py memakai httpx; client OpenAI tidak dipakai
         return None  # type: ignore[return-value]
     base = (prov.get("base_url") or "https://api.openai.com/v1").rstrip("/")
@@ -441,12 +441,12 @@ def set_provider(p: ProviderIn) -> dict:
         prov["model"] = p.model.strip()
     if p.kind is not None:
         k = p.kind.strip().lower()
-        if k in ("anthropic", "gemini", "openai"):
+        if k in ("anthropic", "gemini", "openai", "responses"):
             prov["kind"] = k
         elif k in ("", "auto"):
             prov.pop("kind", None)
         else:
-            raise HTTPException(status_code=400, detail="kind harus anthropic|gemini|openai|auto")
+            raise HTTPException(status_code=400, detail="kind harus anthropic|gemini|openai|responses|auto")
     if p.max_tokens is not None:
         prov["max_tokens"] = int(p.max_tokens)
     # api_key: string kosong berarti "jangan ubah", "hapus:" untuk menghapus

@@ -63,13 +63,147 @@ PRESETS: list[dict[str, str]] = [
      "model": "llama3.2"},
     {"name": "LM Studio (lokal)", "kind": "openai", "base_url": "http://127.0.0.1:1234/v1",
      "model": "local-model"},
+    {"name": "Responses API (relay)", "kind": "responses", "base_url": "", "model": ""},
     {"name": "Custom", "kind": "openai", "base_url": "", "model": ""},
 ]
+
+
+
+# ------------------------------------------------------------------ Responses API
+# Sebagian provider (terutama relay China) mematikan /v1/chat/completions dan
+# hanya melayani /v1/responses (OpenAI Responses API, dipakai Codex CLI).
+# Adaptor ini memetakan riwayat + tool ke bentuk Responses dan membaca event
+# SSE-nya (response.output_text.delta, response.function_call_arguments.delta,
+# response.reasoning_summary_text.delta, response.output_item.done).
+
+def to_responses_input(messages: list[dict]) -> list[dict]:
+    """Konversi riwayat OpenAI chat ke item 'input' Responses API."""
+    items: list[dict] = []
+    for m in messages:
+        role = m.get("role")
+        if role == "system":
+            continue
+        if role == "user":
+            content = m.get("content")
+            imgs = _images_of(content)
+            text = _text_of(content)
+            parts: list[dict] = []
+            if text:
+                parts.append({"type": "input_text", "text": text})
+            for i in imgs:
+                parts.append({"type": "input_image",
+                              "image_url": f"data:{i['media_type']};base64,{i['data']}"})
+            items.append({"role": "user", "content": parts or text})
+        elif role == "assistant":
+            if (m.get("content") or "").strip():
+                items.append({"role": "assistant", "content": _text_of(m.get("content"))})
+            for tc in (m.get("tool_calls") or []):
+                fn = tc.get("function") or {}
+                items.append({"type": "function_call", "call_id": tc.get("id") or "call_0",
+                              "name": fn.get("name") or "",
+                              "arguments": fn.get("arguments") or "{}"})
+        elif role == "tool":
+            items.append({"type": "function_call_output",
+                          "call_id": m.get("tool_call_id") or "",
+                          "output": _text_of(m.get("content"))})
+    return items
+
+
+def to_responses_tools(tools: list[dict]) -> list[dict]:
+    out = []
+    for t in tools:
+        fn = t.get("function") or {}
+        out.append({"type": "function", "name": fn.get("name"),
+                    "description": fn.get("description") or "",
+                    "parameters": fn.get("parameters") or {"type": "object", "properties": {}}})
+    return out
+
+
+async def stream_responses(prov: dict, messages: list[dict], system: str,
+                           tools: list[dict], model: str) -> AsyncIterator[dict]:
+    base = (prov.get("base_url") or DEFAULT_BASE["openai"]).rstrip("/")
+    url = f"{base}/responses"
+    body: dict[str, Any] = {
+        "model": model,
+        "input": to_responses_input(messages),
+        "stream": True,
+    }
+    if system:
+        body["instructions"] = system
+    if tools:
+        body["tools"] = to_responses_tools(tools)
+
+    calls: dict[int, dict] = {}
+    text = ""
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(600.0, connect=20.0)) as cl:
+            async with cl.stream("POST", url, json=body,
+                                 headers={"Authorization": f"Bearer {prov.get('api_key') or ''}",
+                                          "Content-Type": "application/json"}) as r:
+                if r.status_code >= 400:
+                    err = (await r.aread()).decode("utf-8", "replace")[:500]
+                    yield {"type": "error",
+                           "message": f"Responses API HTTP {r.status_code}: {err}"}
+                    return
+                async for line in r.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    raw = line[5:].strip()
+                    if not raw or raw == "[DONE]":
+                        continue
+                    try:
+                        ev = json.loads(raw)
+                    except Exception:
+                        continue
+                    kind = ev.get("type") or ""
+                    if kind == "response.output_text.delta":
+                        d = ev.get("delta") or ""
+                        text += d
+                        yield {"type": "delta", "text": d}
+                    elif kind == "response.reasoning_summary_text.delta" or kind == "response.reasoning_text.delta":
+                        yield {"type": "thinking", "text": ev.get("delta") or ""}
+                    elif kind == "response.output_item.added":
+                        item = ev.get("item") or {}
+                        if item.get("type") == "function_call":
+                            idx = int(ev.get("output_index") or len(calls))
+                            calls[idx] = {"id": item.get("call_id") or item.get("id") or f"call_{idx}",
+                                          "name": item.get("name") or "", "args": ""}
+                    elif kind == "response.function_call_arguments.delta":
+                        idx = int(ev.get("output_index") or 0)
+                        cur = calls.setdefault(idx, {"id": f"call_{idx}", "name": "", "args": ""})
+                        cur["args"] += ev.get("delta") or ""
+                    elif kind == "response.output_item.done":
+                        item = ev.get("item") or {}
+                        if item.get("type") == "function_call":
+                            idx = int(ev.get("output_index") or 0)
+                            cur = calls.setdefault(idx, {"id": item.get("call_id") or f"call_{idx}",
+                                                         "name": item.get("name") or "", "args": ""})
+                            if item.get("arguments"):
+                                cur["args"] = item.get("arguments")
+                    elif kind in ("response.failed", "response.error"):
+                        err = ev.get("error") or (ev.get("response") or {}).get("error") or ev
+                        yield {"type": "error", "message": f"Responses API: {str(err)[:300]}"}
+                        return
+                    elif kind == "response.completed":
+                        break
+    except Exception as e:  # noqa: BLE001
+        yield {"type": "error", "message": f"{type(e).__name__}: {e}"}
+        return
+
+    if calls:
+        yield {"type": "tool_calls", "calls": [calls[i] for i in sorted(calls)]}
+    yield {"type": "done", "finish": "stop"}
+
+
+def kind_is_responses(prov: dict) -> bool:
+    return (prov.get("kind") or "").strip().lower() in ("responses", "openai-responses")
 
 
 def detect_kind(prov: dict) -> str:
     """Tentukan jenis provider dari config (kind eksplisit atau tebakan cerdas)."""
     kind = (prov.get("kind") or "").strip().lower()
+    if kind in ("responses", "openai-responses"):
+        return "responses"
     if kind in ("anthropic", "gemini", "openai"):
         return kind
     base = (prov.get("base_url") or "").lower()
@@ -392,7 +526,10 @@ async def stream(prov: dict, messages: list[dict], system: str,
                  tools: list[dict], model: str) -> AsyncIterator[dict]:
     """Pilih adaptor sesuai jenis provider lalu stream event seragam."""
     kind = detect_kind(prov)
-    if kind == "anthropic":
+    if kind == "responses":
+        async for ev in stream_responses(prov, messages, system, tools, model):
+            yield ev
+    elif kind == "anthropic":
         async for ev in stream_anthropic(prov, messages, system, tools, model):
             yield ev
     elif kind == "gemini":
