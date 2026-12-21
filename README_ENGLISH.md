@@ -43,6 +43,19 @@ This is the **source repository**. Ready-to-install APKs are published separatel
 
 ---
 
+## Latest release — 1.8.1 (build 13)
+
+| Feature | Detail |
+|---|---|
+| **Claude-style command card** | `⏺ Bash(ls -la)` with `⎿` output gutter, pulsing bullet, syntax-tinted args, colored diff |
+| **Long Dynamic Island** | Full-width phone-control panel with action history chips and duration |
+| **Local notifications** | Answer ready, approval needed, phone control active |
+| **Command Palette** | One searchable entry point for every chat action |
+| **GitHub integration** | Repo info, open PRs, file browser, file preview, issue creation (server-side token) |
+| **Five features** | In-chat search, Markdown export, model picker, prompt library, text size |
+
+APK: `myosa-agent-1.8.1.apk` — sha256 `876d4557572b07386cf2fa2c7b0cce29765b0c8f6118dc32a28c313340abcf44`
+
 ## Backend 2.0.0 — performance work
 
 | Optimisation | Measured effect |
@@ -62,7 +75,7 @@ Median latency, before → after: `/health` 1.4 → 1.0 ms · `/api/info` 1.5 �
 cd app
 flutter pub get
 flutter analyze          # clean
-flutter test             # 47 tests
+flutter test             # 74 tests
 flutter build apk --release
 ```
 

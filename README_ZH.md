@@ -71,6 +71,7 @@ Myosa App 是 **Myosa Agent** 的 Android 客户端——它不只是回答问�
 
 | 版本 | 构建 | 亮点 | 文件 |
 |---|---|---|---|
+| **1.8.1** | 13 | Claude 风格命令卡片（`⏺ Tool(args)` + `⎿`） | `myosa-agent-1.8.1.apk` |
 | **1.5.1** | 9 | 图标导航栏，修复行内代码渲染 | `myosa-agent-1.5.1.apk` |
 | 1.4.0 | 8 | UI/UX 打磨：设计令牌、新组件、全新头部与输入框 | `myosa-agent-1.4.0.apk` |
 | 1.0.0 | 1 | 图片内联发送给模型 | `myosa-agent-multimodal.apk` |
@@ -82,7 +83,7 @@ Myosa App 是 **Myosa Agent** 的 Android 客户端——它不只是回答问�
 
 ```bash
 sha256sum myosa-agent-1.5.1.apk
-# d2a5e2964dde2ea3d6395b84584dad043163aed550cf678ca0182aa34afc1277
+# 876d4557572b07386cf2fa2c7b0cce29765b0c8f6118dc32a28c313340abcf44
 ```
 
 ```powershell

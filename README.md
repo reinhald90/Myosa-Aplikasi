@@ -33,7 +33,7 @@ Distribusi resmi APK Myosa App (Android). Ditenagai backend FastAPI dengan agent
   <img src="screenshots/07-about.png" width="190" alt="About">
   <img src="screenshots/08-phone.png" width="190" alt="Phone">
 
-<sub>Diambil dari build 1.6.0 dengan data server nyata.</sub>
+<sub>Diambil dari build 1.8.1 dengan data server nyata.</sub>
 
 </div>
 
@@ -71,6 +71,7 @@ Setiap aksi yang mengubah sistem ditampilkan sebagai permintaan izin. Tidak ada 
 
 | Versi | Build | Sorotan | Berkas |
 |---|---|---|---|
+| **1.8.1** | 13 | Kartu perintah gaya Claude Code (`⏺ Tool(args)` + `⎿`) | `myosa-agent-1.8.1.apk` |
 | **1.5.1** | 9 | Rail navigasi ikon, perbaikan kode inline markdown | `myosa-agent-1.5.1.apk` |
 | 1.4.0 | 8 | Poles UI/UX: token desain, komponen baru, header & composer baru | `myosa-agent-1.4.0.apk` |
 | 1.0.0 | 1 | Lampiran gambar inline ke model | `myosa-agent-multimodal.apk` |
@@ -81,12 +82,12 @@ Setiap rilis menyertakan catatan perubahan, ukuran berkas, dan sidik `sha256`.
 ## Verifikasi unduhan
 
 ```bash
-sha256sum myosa-agent-1.6.0.apk
-# a8cbff26fdff428e091ea21348b68b78857db7cd2c029c2e85d52c761fd30fdd
+sha256sum myosa-agent-1.8.1.apk
+# 876d4557572b07386cf2fa2c7b0cce29765b0c8f6118dc32a28c313340abcf44
 ```
 
 ```powershell
-Get-FileHash myosa-agent-1.6.0.apk -Algorithm SHA256
+Get-FileHash myosa-agent-1.8.1.apk -Algorithm SHA256
 ```
 
 ## Persyaratan <a id="persyaratan"></a>

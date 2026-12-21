@@ -71,6 +71,7 @@ Cada acción que modifica el sistema se muestra como una solicitud de permiso. N
 
 | Versión | Build | Novedades | Archivo |
 |---|---|---|---|
+| **1.8.1** | 13 | Tarjeta de comando estilo Claude (`⏺ Tool(args)` + `⎿`) | `myosa-agent-1.8.1.apk` |
 | **1.5.1** | 9 | Barra de navegación con iconos, corrección de código en línea en markdown | `myosa-agent-1.5.1.apk` |
 | 1.4.0 | 8 | Pulido de UI/UX: tokens de diseño, componentes nuevos, cabecera y compositor | `myosa-agent-1.4.0.apk` |
 | 1.0.0 | 1 | Adjuntar imágenes en línea al modelo | `myosa-agent-multimodal.apk` |
@@ -82,7 +83,7 @@ Cada versión incluye notas de cambios, tamaño del archivo y huella `sha256`.
 
 ```bash
 sha256sum myosa-agent-1.5.1.apk
-# d2a5e2964dde2ea3d6395b84584dad043163aed550cf678ca0182aa34afc1277
+# 876d4557572b07386cf2fa2c7b0cce29765b0c8f6118dc32a28c313340abcf44
 ```
 
 ```powershell

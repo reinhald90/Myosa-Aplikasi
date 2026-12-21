@@ -71,6 +71,7 @@ Myosa App は **Myosa Agent** の Android クライアントです。回答す�
 
 | バージョン | ビルド | 主な変更 | ファイル |
 |---|---|---|---|
+| **1.8.1** | 13 | Claude 風コマンドカード（`⏺ Tool(args)` + `⎿`） | `myosa-agent-1.8.1.apk` |
 | **1.5.1** | 9 | アイコン式ナビゲーションレール、インラインコード表示の修正 | `myosa-agent-1.5.1.apk` |
 | 1.4.0 | 8 | UI/UX 改善：デザイントークン、新コンポーネント、ヘッダーと入力欄の刷新 | `myosa-agent-1.4.0.apk` |
 | 1.0.0 | 1 | 画像をインラインでモデルへ送信 | `myosa-agent-multimodal.apk` |
@@ -82,7 +83,7 @@ Myosa App は **Myosa Agent** の Android クライアントです。回答す�
 
 ```bash
 sha256sum myosa-agent-1.5.1.apk
-# d2a5e2964dde2ea3d6395b84584dad043163aed550cf678ca0182aa34afc1277
+# 876d4557572b07386cf2fa2c7b0cce29765b0c8f6118dc32a28c313340abcf44
 ```
 
 ```powershell
