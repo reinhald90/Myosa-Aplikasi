@@ -2239,6 +2239,13 @@ class _ComposerState extends State<_Composer> {
                         offset: widget.controller.text.length);
                     widget.onChanged?.call();
                   }),
+                  const SizedBox(width: 6),
+                  _LinkChip(onPick: (t) {
+                    widget.controller.text = t;
+                    widget.controller.selection = TextSelection.collapsed(
+                        offset: widget.controller.text.length);
+                    widget.onChanged?.call();
+                  }),
                 ]),
               ),
               if (widget.draft.isNotEmpty && widget.onRemoveDraft != null)
@@ -2735,6 +2742,116 @@ class _WebSearchChipState extends State<_WebSearchChip> {
               style: TextStyle(
                   fontSize: 11, color: _on ? Ag.violet : Ag.dim)),
         ]),
+      ),
+    );
+  }
+}
+
+
+/// Chip "Link" ala ChatGPT: tempel URL -> Myosa membaca halaman (judul, situs,
+/// ukuran, waktu baca, situs sumber) lalu menempelkan ringkasannya ke composer
+/// supaya agent bisa menjawab berdasarkan isi tautan itu.
+class _LinkChip extends StatefulWidget {
+  const _LinkChip({required this.onPick});
+  final void Function(String text) onPick;
+
+  @override
+  State<_LinkChip> createState() => _LinkChipState();
+}
+
+class _LinkChipState extends State<_LinkChip> {
+  bool _busy = false;
+  bool _on = false;
+  String _title = '';
+
+  Future<void> _ambil() async {
+    if (_busy) return;
+    final url = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Ag.panel,
+        title: const Text('Ambil info dari link', style: TextStyle(fontSize: 15)),
+        content: TextField(
+          controller: url,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(hintText: 'https://…'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ambil')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final u = url.text.trim();
+    if (u.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final d = await Api.instance.post('/api/link', {'url': u, 'excerpt': 1200});
+      if (!mounted) return;
+      if (d['ok'] != true) {
+        setState(() => _busy = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Gagal membaca link: ${d['error'] ?? '-'}')));
+        return;
+      }
+      final buf = StringBuffer('Gunakan informasi dari link berikut untuk menjawab:\n');
+      buf.writeln('URL: ${d['url']}');
+      buf.writeln('Judul: ${d['title'] ?? '(tidak ada)'}');
+      buf.writeln('Situs: ${d['site']}');
+      buf.writeln('Deskripsi: ${d['description'] ?? '(tidak ada)'}');
+      buf.writeln('Konten: ${d['content_type']} · ${d['bytes']} byte · '
+          '${d['words']} kata · ±${d['read_minutes']} menit baca · '
+          '${d['links']} tautan · ${d['images']} gambar');
+      buf.writeln('Cuplikan:\n${d['excerpt'] ?? ''}');
+      buf.writeln('\nPertanyaan: ');
+      widget.onPick(buf.toString());
+      setState(() {
+        _busy = false;
+        _on = true;
+        _title = (d['title'] ?? '').toString();
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _busy = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Gagal ambil link: $e')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = _busy
+        ? 'Membaca…'
+        : (_on ? 'Link siap' : 'Link');
+    return Tooltip(
+      message: _on && _title.isNotEmpty ? _title : 'Ambil info dari link',
+      child: InkWell(
+        key: const ValueKey('link-chip'),
+        borderRadius: BorderRadius.circular(20),
+        onTap: _ambil,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: _on ? Ag.violet.withOpacity(.16) : Ag.panel,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: _on ? Ag.violet.withOpacity(.6) : Ag.line),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (_busy)
+              const SizedBox(
+                  width: 11,
+                  height: 11,
+                  child: CircularProgressIndicator(strokeWidth: 1.5, color: Ag.violet))
+            else
+              Icon(Icons.link_rounded, size: 14, color: _on ? Ag.violet : Ag.dim),
+            const SizedBox(width: 5),
+            Text(label, style: TextStyle(fontSize: 11, color: _on ? Ag.violet : Ag.dim)),
+          ]),
+        ),
       ),
     );
   }

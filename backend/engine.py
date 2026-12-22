@@ -212,6 +212,10 @@ TOOLS = [
             "untuk sitasi [1], [2]. Gunakan saat jawaban butuh info terkini.",
             {"query": ("string", "kata kunci"), "n": ("integer", "jumlah hasil, 1-8")},
             ["query"]),
+    _schema("link_info",
+            "Ambil informasi satu tautan: judul, deskripsi, situs, ukuran, "
+            "waktu baca, jumlah tautan/gambar, dan cuplikan teks halaman.",
+            {"url": ("string", "alamat http/https")}, ["url"]),
     _schema("web_fetch",
             "Baca isi sebuah halaman web (http/https) sebagai teks bersih.",
             {"url": ("string", "alamat http/https")}, ["url"]),
@@ -400,7 +404,7 @@ EXTRA_READ = {
     "note_list", "doctor", "shell", "ssh", "scp",
 }
 READ_ONLY_TOOLS |= EXTRA_READ
-READ_ONLY_TOOLS |= {"web_search", "web_fetch"}
+READ_ONLY_TOOLS |= {"web_search", "web_fetch", "link_info"}
 try:
     import tools_v3 as _tv3
     READ_ONLY_TOOLS |= {n for n, v in _tv3.TOOLS_V3.items() if v.get("risk") == "low"}
@@ -747,7 +751,27 @@ def _t_terminal(s: Session, a: dict) -> str:
     return cut(f"task={r.get('task_id')} exit={r.get('exit')} ({r.get('elapsed')}s)\n{body}".strip())
 
 
+def _t_link_info(s: Session, a: dict) -> str:
+    import links as _links
+    url = str(a.get("url") or "").strip()
+    if not url:
+        return "ERROR: url kosong"
+    try:
+        info = _links.link_info(url)
+    except ValueError as e:
+        return f"ERROR: {e}"
+    if not info.get("ok"):
+        return f"ERROR: gagal membaca link: {info.get(error)}"
+    return ("judul: %s\nsitus: %s\nurl: %s\ndeskripsi: %s\nkonten: %s · %d byte · "
+            "%d kata · ±%d menit · %d tautan · %d gambar\ncuplikan:\n%s") % (
+        info.get("title") or "(tidak ada)", info.get("site"), info.get("url"),
+        info.get("description") or "(tidak ada)", info.get("content_type"),
+        info.get("bytes", 0), info.get("words", 0), info.get("read_minutes", 1),
+        info.get("links", 0), info.get("images", 0), info.get("excerpt", ""))
+
+
 DISPATCH.update({
+    "link_info": _t_link_info,
     "terminal": _t_terminal,
     "app": _t_app,
     "web_search": _t_web_search,

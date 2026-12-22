@@ -55,6 +55,7 @@ import mcp as mcphub
 import providers
 import tasks as taskstore
 import terminal
+import links
 import events
 import versions
 import tools_v3
@@ -2054,6 +2055,24 @@ async def ws_terminal(ws: WebSocket, token: str = Query(default=""),
             await ws.send_json({"type": "error", "message": f"{type(e).__name__}: {e}"})
         except Exception:
             pass
+
+
+# ====================================================================== Link info (v7.5.0)
+
+class LinkIn(BaseModel):
+    url: str
+    excerpt: int = 1200
+
+
+@app.post("/api/link", dependencies=[Depends(auth)])
+def link_info(body: LinkIn) -> dict:
+    """Baca satu tautan: judul, deskripsi, situs, ukuran, waktu baca, cuplikan."""
+    try:
+        return links.link_info(body.url, excerpt=body.excerpt)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"{type(e).__name__}: {e}")
 
 
 @app.exception_handler(HTTPException)
