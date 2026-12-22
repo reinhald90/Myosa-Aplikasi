@@ -6,14 +6,14 @@ class AppVersion {
   const AppVersion._();
 
   /// Versi semantik tanpa build number.
-  static const String name = '7.3.0';
+  static const String name = '7.4.0';
 
   /// Build number (naik tiap rilis APK).
-  static const int build = 30;
+  static const int build = 31;
 
   /// Label lengkap untuk ditampilkan, mis. "1.6.0 (10)".
   static String get label => '$name ($build)';
 
   /// Nama rilis yang dibaca manusia.
-  static const String codename = 'Pigeon + C++ Native Bridge';
+  static const String codename = 'Background Service & File Import';
 }

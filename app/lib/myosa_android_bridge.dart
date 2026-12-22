@@ -157,6 +157,11 @@ class MyosaAndroidBridge {
   // ------------------------------------------------------------ file (SAF)
 
   Future<NativeResult> safPick() => _call('saf_pick');
+  Future<NativeResult> safImport() => _call('saf_import');
+  Future<NativeResult> backgroundStart() => _call('backgroundStart');
+  Future<NativeResult> backgroundStop() => _call('backgroundStop');
+  Future<NativeResult> backgroundStatus() => _call('backgroundStatus');
+  Future<NativeResult> backgroundHistory() => _call('backgroundHistory');
   Future<NativeResult> filePick({String mime = ''}) => _call('file_pick', {'mime': mime});
   Future<NativeResult> safList() => _call('saf_list');
   Future<NativeResult> safRead(String docId) => _call('saf_read', {'doc_id': docId});

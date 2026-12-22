@@ -51,7 +51,7 @@ class MainActivity : FlutterActivity() {
             "camera_info", "camera", "location", "contacts", "sms",
             "toast", "vibrate", "notification", "clipboard_get", "clipboard_set",
             "tts", "open_url", "dial", "share",
-            "saf_pick", "saf_list", "saf_read", "saf_write", "file_pick",
+            "saf_pick", "saf_list", "saf_read", "saf_write", "saf_import", "file_pick",
             "app_files", "shell", "shell_cancel", "shell_cwd", "shell_cd", "shell_history",
             "screenshot_start", "screenshot_capture", "screenshot_stop", "screenshot_status",
             "bridge_health",
@@ -201,6 +201,15 @@ class MainActivity : FlutterActivity() {
                 "package" to packageName,
                 "app_version" to (packageManager.getPackageInfo(packageName, 0).versionName ?: "")
             ))
+
+            "backgroundStart" -> result.success(MyosaBackgroundService.start(this).toString())
+            "backgroundStop" -> result.success(MyosaBackgroundService.stop(this).toString())
+            "backgroundStatus" -> result.success(MyosaBackgroundService.status().toString())
+            "backgroundHistory" -> {
+                val arr = org.json.JSONArray()
+                for (o in MyosaBackgroundService.history()) arr.put(o)
+                result.success(org.json.JSONObject().put("ok", true).put("history", arr).toString())
+            }
 
             "openSettings" -> {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
@@ -488,6 +497,7 @@ class MainActivity : FlutterActivity() {
             }
             "saf_list" -> ok(MyosaStorageBridge.list(this))
             "saf_read" -> ok(MyosaStorageBridge.read(this, (a["doc_id"] as? String) ?: ""))
+            "saf_import" -> ok(MyosaStorageBridge.copyTreeToApp(this))
             "saf_write" -> ok(MyosaStorageBridge.write(this,
                 (a["name"] as? String) ?: "myosa.txt", (a["content"] as? String) ?: ""))
             "app_files" -> ok(MyosaStorageBridge.appFiles(this))

@@ -31,6 +31,9 @@ class _DeviceScreenState extends State<DeviceScreen> {
   Map<String, dynamic> _featureStatus = {};
   Map<String, dynamic> _bridge = {};
   String _bridgeError = '';
+  bool _bgRunning = false;
+  String _bgInfo = '';
+  String _importInfo = '';
   bool _loading = false;
   String _infoError = '';
   bool _loaded = false;
@@ -132,8 +135,11 @@ class _DeviceScreenState extends State<DeviceScreen> {
     final net = await b.network();
     final feat = await b.featureStatus();
     final br = await b.bridgeHealth();
+    final bg = await b.backgroundStatus();
     if (!mounted) return;
     setState(() {
+      _bgRunning = bg.ok && bg.data['running'] == true;
+      _bgInfo = bg.ok ? 'berjalan ${bg.data['uptime_s'] ?? 0}s · ${bg.data['history_count'] ?? 0} catatan' : '';
       _bridge = br.ok ? br.data : {};
       if (br.ok) {
         _bridgeError = '';
@@ -161,6 +167,50 @@ class _DeviceScreenState extends State<DeviceScreen> {
     final t = (v ?? '').toString().trim();
     if (t.isEmpty || t == '-') return fallback;
     return t;
+  }
+
+  Future<void> _toggleBackground() async {
+    final b = MyosaAndroidBridge.instance;
+    setState(() => _busy = 'background');
+    final r = _bgRunning ? await b.backgroundStop() : await b.backgroundStart();
+    if (!mounted) return;
+    setState(() {
+      _busy = null;
+      _bgRunning = r.ok && !_bgRunning;
+    });
+    await _load();
+    if (mounted && !r.ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal: ${r.error ?? 'tidak diketahui'}')));
+    }
+  }
+
+  /// Pilih folder lewat SAF (dialog Android) lalu salin semua berkasnya ke
+  /// workspace aplikasi. Hasil nyata: jumlah berkas + total byte.
+  Future<void> _pilihDanAmbilFile() async {
+    final b = MyosaAndroidBridge.instance;
+    setState(() {
+      _busy = 'saf';
+      _importInfo = 'Menunggu pilihan folder…';
+    });
+    final pick = await b.safPick();
+    if (!mounted) return;
+    if (!pick.ok) {
+      setState(() {
+        _busy = null;
+        _importInfo = 'Batal / gagal memilih folder: ${pick.error ?? '-'}';
+      });
+      return;
+    }
+    final imp = await b.safImport();
+    if (!mounted) return;
+    setState(() {
+      _busy = null;
+      _importInfo = imp.ok
+          ? 'Diambil ${imp.data['count'] ?? 0} berkas · '
+              '${imp.data['total_bytes'] ?? 0} byte → ${imp.data['dir'] ?? ''}'
+          : 'Gagal: ${imp.error ?? 'tidak diketahui'}';
+    });
   }
 
   Future<void> _run(String op) async {
@@ -594,6 +644,50 @@ class _DeviceScreenState extends State<DeviceScreen> {
                 StatRow('Versi aplikasi', _val(_bridge['app_version'], '?')),
                 StatRow('Hasil', _val(_bridge['result'], '-')),
               ],
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 10),
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionLabel('latar belakang & ambil file',
+                  icon: Icons.download_for_offline_outlined),
+              SolidButton(
+                label: _bgRunning
+                    ? 'Hentikan latar belakang'
+                    : 'Jalankan di latar belakang',
+                icon: _bgRunning
+                    ? Icons.stop_circle_outlined
+                    : Icons.play_circle_outline,
+                tone: _bgRunning ? BtnTone.ghost : BtnTone.accent,
+                expand: true,
+                onPressed: _busy == null ? _toggleBackground : null,
+              ),
+              if (_bgInfo.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(_bgInfo,
+                      key: const ValueKey('bg-info'),
+                      style: const TextStyle(fontSize: 11, color: Ag.dim)),
+                ),
+              const SizedBox(height: 10),
+              SolidButton(
+                label: 'Pilih folder & ambil file',
+                icon: Icons.folder_open_outlined,
+                tone: BtnTone.ghost,
+                expand: true,
+                onPressed: _busy == null ? _pilihDanAmbilFile : null,
+              ),
+              if (_importInfo.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(_importInfo,
+                      key: const ValueKey('import-info'),
+                      style: const TextStyle(fontSize: 11, color: Ag.dim)),
+                ),
             ],
           ),
         ),

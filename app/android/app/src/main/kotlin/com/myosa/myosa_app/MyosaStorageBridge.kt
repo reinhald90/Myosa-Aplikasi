@@ -95,6 +95,51 @@ object MyosaStorageBridge {
         }
     }
 
+    /**
+     * v7.4.0: ambil SEMUA berkas di folder SAF yang dipilih user dan salin ke
+     * folder aplikasi (workspace), lalu kembalikan daftar + ukuran nyata.
+     * Dipakai layar "Ambil File" supaya hasilnya bisa dikirim ke chat.
+     */
+    fun copyTreeToApp(ctx: android.content.Context, subdir: String = "diambil"): JSONObject {
+        val t = treeUri ?: return JSONObject().put("ok", false)
+            .put("error", "belum ada folder yang dipilih. Pakai tombol Pilih folder dulu.")
+        val dest = File(ctx.filesDir, subdir).apply { mkdirs() }
+        val arr = JSONArray()
+        var total = 0L
+        try {
+            val docId = android.provider.DocumentsContract.getTreeDocumentId(t)
+            val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(t, docId)
+            ctx.contentResolver.query(children, null, null, null, null)?.use { c ->
+                val idCol = c.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameCol = c.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val sizeCol = c.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_SIZE)
+                val mimeCol = c.getColumnIndex(android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE)
+                while (c.moveToNext()) {
+                    val id = c.getString(idCol)
+                    val name = c.getString(nameCol) ?: "file"
+                    val mime = if (mimeCol >= 0) c.getString(mimeCol) ?: "" else ""
+                    if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) continue
+                    val uri = android.provider.DocumentsContract.buildDocumentUriUsingTree(t, id)
+                    val out = File(dest, name.replace("/", "_"))
+                    try {
+                        ctx.contentResolver.openInputStream(uri)?.use { ins ->
+                            out.outputStream().use { o -> ins.copyTo(o) }
+                        }
+                        total += out.length()
+                        arr.put(JSONObject().put("name", name).put("path", out.absolutePath)
+                            .put("size", out.length()).put("mime", mime))
+                    } catch (e: Exception) {
+                        arr.put(JSONObject().put("name", name).put("error", e.javaClass.simpleName))
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            return JSONObject().put("ok", false).put("error", "${e.javaClass.simpleName}: ${e.message}")
+        }
+        return JSONObject().put("ok", true).put("count", arr.length())
+            .put("total_bytes", total).put("dir", dest.absolutePath).put("files", arr)
+    }
+
     /** Daftar file di folder aplikasi sendiri (tanpa izin tambahan). */
     fun appFiles(ctx: android.content.Context): JSONObject {
         val root = ctx.getExternalFilesDir(null) ?: ctx.filesDir
