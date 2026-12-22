@@ -169,6 +169,14 @@ TOOLS = [
             {"path": ("string", "folder, default /")}, []),
 
     # --- remote (host terdaftar di ~/.myosa/config.json) ---
+    _schema("terminal",
+            "Terminal Engine V3: jalankan perintah di VPS ini (env=local) atau di host "
+            "terdaftar (env=remote, isi host). Keluaran dipotong, ada timeout, "
+            "dibatalkan lewat task_id. Pakai ini untuk perintah yang butuh lingkungan penuh.",
+            {"cmd": ("string", "perintah shell"),
+             "env": ("string", "local (default) atau remote"),
+             "host": ("string", "nama host terdaftar untuk env=remote"),
+             "timeout": ("integer", "detik, maks 120")}, ["cmd"]),
     _schema("shell", "Sesi shell persisten di server (cd/variabel bertahan antar panggilan)",
             {"cmd": ("string", "perintah")}, ["cmd"]),
     _schema("ssh", "Jalankan perintah non-interaktif di server remote yang SUDAH terdaftar",
@@ -700,7 +708,32 @@ def _t_v3(s: Session, a: dict) -> str:
     return str(out)
 
 
+def _t_terminal(s: Session, a: dict) -> str:
+    """Tool terminal V3: jalan di loop terpisah, hasil ringkas + task_id."""
+    import asyncio
+    import terminal as term
+    env = str(a.get("env") or "local").lower()
+    cmd = str(a.get("cmd") or "")
+    host = str(a.get("host") or "")
+    timeout = float(a.get("timeout") or 30)
+    try:
+        loop = asyncio.new_event_loop()
+        try:
+            r = loop.run_until_complete(term.run(env, cmd, session_id=s.id,
+                                                 host=host, workdir=s.workdir,
+                                                 timeout=timeout))
+        finally:
+            loop.close()
+    except Exception as e:  # noqa: BLE001
+        return f"ERROR: {type(e).__name__}: {e}"
+    if not r.get("ok") and r.get("error") and not r.get("task_id"):
+        return f"ERROR: {r['error']}"
+    body = (r.get("stdout") or "") + (("\n[stderr]\n" + r["stderr"]) if r.get("stderr") else "")
+    return cut(f"task={r.get('task_id')} exit={r.get('exit')} ({r.get('elapsed')}s)\n{body}".strip())
+
+
 DISPATCH.update({
+    "terminal": _t_terminal,
     "app": _t_app,
     "web_search": _t_web_search,
     "web_fetch": _t_web_fetch,

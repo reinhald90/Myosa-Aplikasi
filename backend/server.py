@@ -54,6 +54,7 @@ import history
 import mcp as mcphub
 import providers
 import tasks as taskstore
+import terminal
 import events
 import versions
 import tools_v3
@@ -1928,6 +1929,131 @@ def workspace_get(session_id: str = Query(default="default")) -> dict:
         "storage": stats,
         "messages": len(rec.get("messages") or []),
     }
+
+
+# ====================================================================== Terminal Engine
+# Dua lingkungan: local (VPS ini) dan remote (host terdaftar, ssh BatchMode).
+
+class TerminalIn(BaseModel):
+    cmd: str
+    env: str = "local"          # local | remote
+    host: str = ""
+    session_id: str = "default"
+    timeout: float = 30.0
+
+
+@app.post("/api/terminal/run", dependencies=[Depends(auth)])
+async def terminal_run(body: TerminalIn) -> dict:
+    s = get_session(body.session_id)
+    r = await terminal.run(body.env, body.cmd, session_id=body.session_id,
+                           host=body.host, workdir=s.workdir, timeout=body.timeout)
+    if r.get("error") and r.get("exit") == -1 and "task_id" not in r:
+        raise HTTPException(status_code=400, detail=r["error"])
+    return r
+
+
+@app.post("/api/terminal/cancel", dependencies=[Depends(auth)])
+def terminal_cancel(task_id: str = Query(...)) -> dict:
+    ok = terminal.cancel(task_id)
+    if ok:
+        taskstore.update(task_id, status="cancelled", error="dibatalkan user")
+    return {"ok": ok, "task_id": task_id}
+
+
+@app.get("/api/terminal/history", dependencies=[Depends(auth)])
+def terminal_history(session_id: str = Query(default="default"),
+                     limit: int = Query(default=30, ge=1, le=100)) -> dict:
+    rows = terminal.history(session_id, limit)
+    return {"history": rows, "count": len(rows)}
+
+
+@app.get("/api/terminal/stats", dependencies=[Depends(auth)])
+def terminal_stats() -> dict:
+    return {**terminal.stats(), "tasks": taskstore.stats()}
+
+
+@app.websocket("/ws/terminal")
+async def ws_terminal(ws: WebSocket, token: str = Query(default=""),
+                      session_id: str = Query(default="default")) -> None:
+    """Terminal streaming: kirim {"type":"run","cmd":..,"env":"local|remote","host":..}.
+
+    Server membalas event berurutan:
+        {"type":"started","task_id":..,"env":..}
+        {"type":"stdout","text":..} / {"type":"stderr","text":..}
+        {"type":"done","task_id":..,"exit":..,"ok":..,"elapsed":..,"error":..}
+        {"type":"error","message":..}
+    """
+    if not secrets.compare_digest(token, TOKEN):
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    await ws.send_json({"type": "ready", "session_id": session_id,
+                        "envs": ["local", "remote"], "hosts": terminal.stats()["hosts"]})
+    send_lock = asyncio.Lock()
+    current: dict[str, asyncio.Task] = {}
+
+    async def emit(ev: dict) -> None:
+        async with send_lock:
+            try:
+                await ws.send_json(ev)
+            except Exception:
+                pass
+
+    try:
+        while True:
+            data = await ws.receive_json()
+            kind = data.get("type")
+            if kind == "ping":
+                await ws.send_json({"type": "pong"})
+                continue
+            if kind == "cancel":
+                tid = str(data.get("task_id") or "")
+                terminal.cancel(tid)
+                t = current.get(tid)
+                if t and not t.done():
+                    t.cancel()
+                await ws.send_json({"type": "cancelled", "task_id": tid})
+                continue
+            if kind != "run":
+                await ws.send_json({"type": "error", "message": f"tipe tidak dikenal: {kind}"})
+                continue
+            cmd = str(data.get("cmd") or "")
+            env = str(data.get("env") or "local")
+            host = str(data.get("host") or "")
+            timeout = float(data.get("timeout") or 30.0)
+            s = get_session(session_id)
+
+            async def on_line(text: str, is_err: bool, _task_id: list | None = None) -> None:
+                await emit({"type": "stderr" if is_err else "stdout", "text": text})
+
+            task = taskstore.create("terminal", f"{env}: {cmd[:80]}",
+                                    {"cmd": cmd, "env": env, "host": host},
+                                    session_id=session_id)
+            tid = task["id"]
+            await emit({"type": "started", "task_id": tid, "env": env, "host": host})
+
+            async def run_one(_cmd=cmd, _env=env, _host=host, _timeout=timeout,
+                              _tid=tid, _on_line=on_line, _s=s) -> None:
+                r = await terminal.run(_env, _cmd, session_id=session_id, host=_host,
+                                       workdir=_s.workdir, timeout=_timeout,
+                                       on_line=_on_line, task_id=_tid)
+                await emit({"type": "done", "task_id": _tid, "ok": r.get("ok"),
+                            "exit": r.get("exit"), "elapsed": r.get("elapsed"),
+                            "error": r.get("error") or "",
+                            "cancelled": r.get("cancelled", False)})
+
+            t = asyncio.create_task(run_one())
+            current[tid] = t
+    except WebSocketDisconnect:
+        for t in current.values():
+            if not t.done():
+                t.cancel()
+        return
+    except Exception as e:  # noqa: BLE001
+        try:
+            await ws.send_json({"type": "error", "message": f"{type(e).__name__}: {e}"})
+        except Exception:
+            pass
 
 
 @app.exception_handler(HTTPException)

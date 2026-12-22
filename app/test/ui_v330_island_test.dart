@@ -4,9 +4,9 @@ import 'package:myosa_app/chat_controller.dart';
 
 void main() {
   group('v3.3.0 Dynamic Island tidak menggantung setelah kendali selesai', () {
-    test('versi 7.0.0 build 26', () {
-      expect(AppVersion.name, '7.0.0');
-      expect(AppVersion.build, 26);
+    test('versi 7.1.0 build 27', () {
+      expect(AppVersion.name, '7.1.0');
+      expect(AppVersion.build, 27);
     });
 
     test('clearPhoneControl mematikan island seketika', () {

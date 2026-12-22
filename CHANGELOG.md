@@ -21,3 +21,11 @@
 
 ### Catatan
 Lihat AUDIT.md untuk temuan audit sebelum upgrade.
+
+## Myosa Backend V3.0.0 + Android v7.1.0 (2026-12-22) — Terminal Engine & Native Bridge
+
+- `terminal.py` — Terminal Engine V3: env `local` (VPS ini) & `remote` (host terdaftar, ssh BatchMode), streaming baris per baris, timeout, cancel, riwayat per sesi, aturan keras Myosa tetap berlaku.
+- WS `/ws/terminal` — event `started/stdout/stderr/done/cancelled/error` dengan task_id.
+- REST `/api/terminal/run`, `/cancel`, `/history`, `/stats`.
+- Tool agent `terminal` (local/remote, berbagi task_id dengan chat).
+- Android v7.1.0: layar Terminal punya pemilih lingkungan "VPS ini / Remote (ssh)" + kolom host; memanggil `/api/terminal/run`.

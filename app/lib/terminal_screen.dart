@@ -22,6 +22,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
   final List<String> _history = [];
   int _histIdx = -1;
 
+  // v7.1.0: Terminal Engine — dua lingkungan (VPS ini / host terdaftar)
+  String _env = 'local';
+  String _host = '';
+
   @override
   void dispose() {
     _cmd.dispose();
@@ -54,8 +58,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
     setState(() => _busy = true);
     _tulis('\$ $cmd', color: Ag.sage, bold: true);
     try {
-      final d = await Api.instance.post('/api/run', {
+      final d = await Api.instance.post('/api/terminal/run', {
         'cmd': cmd,
+        'env': _env,
+        'host': _host,
         'session_id': widget.getSessionId(),
         'timeout': 90,
       });
@@ -64,7 +70,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
       final code = d['exit'] ?? -1;
       if (out.isNotEmpty) _tulis(out);
       if (err.isNotEmpty) _tulis(err, color: Ag.clay);
-      _tulis('— selesai (exit $code, ${d['elapsed']}s)', color: code == 0 ? Ag.sage : Ag.danger);
+      _tulis('— selesai (exit $code, ${d['elapsed']}s, task ${d['task_id'] ?? '-'})',
+          color: code == 0 ? Ag.sage : Ag.danger);
       final cwd = d['cwd'] as String?;
       if (cwd != null) widget.onWorkdirChanged(cwd);
     } catch (e) {
@@ -74,10 +81,49 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
   }
 
+  Widget _envChip(String env, String label) {
+    final on = _env == env;
+    return InkWell(
+      key: ValueKey('terminal-env-$env'),
+      onTap: () => setState(() => _env = env),
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: on ? Ag.violet.withOpacity(.18) : Ag.panel,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: on ? Ag.violet.withOpacity(.6) : Ag.line),
+        ),
+        child: Text(label,
+            style: TextStyle(fontSize: 11, color: on ? Ag.violet : Ag.dim)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+          child: Row(children: [
+            _envChip('local', 'VPS ini'),
+            const SizedBox(width: 6),
+            _envChip('remote', 'Remote (ssh)'),
+            const Spacer(),
+            if (_env == 'remote')
+              SizedBox(
+                width: 110,
+                child: TextField(
+                  key: const ValueKey('terminal-host'),
+                  onChanged: (v) => _host = v.trim(),
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                  decoration: const InputDecoration(
+                      hintText: 'nama host', isDense: true),
+                ),
+              ),
+          ]),
+        ),
         Expanded(
           child: Container(
             margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
