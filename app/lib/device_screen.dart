@@ -29,6 +29,8 @@ class _DeviceScreenState extends State<DeviceScreen> {
   Map<String, dynamic> _perms = {};
   Map<String, dynamic> _net = {};
   Map<String, dynamic> _featureStatus = {};
+  Map<String, dynamic> _bridge = {};
+  String _bridgeError = '';
   bool _loading = false;
   String _infoError = '';
   bool _loaded = false;
@@ -129,8 +131,11 @@ class _DeviceScreenState extends State<DeviceScreen> {
     final perms = await b.permissions();
     final net = await b.network();
     final feat = await b.featureStatus();
+    final br = await b.bridgeHealth();
     if (!mounted) return;
     setState(() {
+      _bridge = br.ok ? br.data : {};
+      _bridgeError = br.ok ? '' : (br.error ?? 'jembatan native tidak menjawab');
       _loading = false;
       _loaded = info.ok && info.data.isNotEmpty;
       if (!info.ok) _infoError = info.error ?? 'data perangkat tidak terbaca';
@@ -563,6 +568,27 @@ class _DeviceScreenState extends State<DeviceScreen> {
 
         // ------------------------------------------------ Termux (opsional)
         _TermuxOptional(service: s),
+
+        const SizedBox(height: 10),
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionLabel('kesehatan jembatan native', icon: Icons.cable_rounded),
+              if (_bridgeError.isNotEmpty)
+                Text(_bridgeError,
+                    style: const TextStyle(fontSize: 11.5, color: Ag.danger))
+              else ...[
+                StatRow('Channel', _val(_bridge['channel'], 'myosa/native')),
+                StatRow('Operasi native', '${_bridge['native_ops'] ?? '?'}'),
+                StatRow('Activity siap', _bridge['activity_ready'] == true ? 'ya' : 'belum'),
+                StatRow('Android SDK', '${_bridge['android'] ?? '?'}'),
+                StatRow('Versi aplikasi', _val(_bridge['app_version'], '?')),
+                StatRow('Hasil', _val(_bridge['result'], '-')),
+              ],
+            ],
+          ),
+        ),
       ],
     );
   }

@@ -77,6 +77,16 @@ def _schema(name: str, desc: str, props: dict, required: list[str]) -> dict:
     }
 
 
+def _v3_tools() -> list[dict]:
+    """Tool V3 dari tabel kanonik tools_v3 (device.*, apps.*, automation.*, media.*)."""
+    import tools_v3
+    out = []
+    for name, spec in tools_v3.TOOLS_V3.items():
+        props = {k: (v, f"argumen {k}") for k, v in (spec.get("args") or {}).items()}
+        out.append(_schema(name, spec.get("desc", ""), props, []))
+    return out
+
+
 TOOLS = [
     _schema("bash", "Jalankan perintah shell non-interaktif di folder kerja",
             {"cmd": ("string", "perintah shell")}, ["cmd"]),
@@ -201,6 +211,8 @@ TOOLS = [
             "Jalankan 1-4 sub-agen PARALEL yang hanya membaca, lalu kembalikan ringkasan tiap agen.",
             {"tasks": ("string", "daftar tugas, satu per baris (maks 4)")}, ["tasks"]),
 ]
+
+TOOLS += _v3_tools()
 
 # --------------------------------------------------------------------- tool impl
 
@@ -381,6 +393,18 @@ EXTRA_READ = {
 }
 READ_ONLY_TOOLS |= EXTRA_READ
 READ_ONLY_TOOLS |= {"web_search", "web_fetch"}
+try:
+    import tools_v3 as _tv3
+    READ_ONLY_TOOLS |= {n for n, v in _tv3.TOOLS_V3.items() if v.get("risk") == "low"}
+except Exception:
+    pass
+# nama bertitik juga dikenali sebagai read-only bila risiko low
+V3_LOW_RISK = set()
+try:
+    import tools_v3 as _tv3b
+    V3_LOW_RISK = {n for n, v in _tv3b.TOOLS_V3.items() if v.get("risk") == "low"}
+except Exception:
+    pass
 
 
 def _sh(cmd: str, cwd: str | None = None, timeout: int = 30) -> str:
@@ -652,6 +676,30 @@ def _t_app(s: Session, a: dict) -> str:
     return str(out)
 
 
+def _t_v3(s: Session, a: dict) -> str:
+    """Jalankan tool V3 (device.*, apps.*, automation.*, media.*) lewat HP."""
+    import asyncio
+    import tools_v3
+    from device import BRIDGE
+    name = str(a.get("__tool__") or "")
+    op = tools_v3.device_op(name)
+    if not op:
+        return f"ERROR: tool V3 tidak dikenal: {name}"
+    if not BRIDGE.connected:
+        return ("ERROR: HP tidak tersambung. Buka aplikasi Myosa Agent, tab HP, "
+                "lalu tekan 'Sambungkan HP'.")
+    args = {k: v for k, v in a.items() if k != "__tool__" and v is not None}
+    try:
+        loop = asyncio.new_event_loop()
+        try:
+            out = loop.run_until_complete(BRIDGE.run(op, args))
+        finally:
+            loop.close()
+    except Exception as e:  # noqa: BLE001
+        return f"ERROR: gagal mengirim ke HP: {type(e).__name__}: {e}"
+    return str(out)
+
+
 DISPATCH.update({
     "app": _t_app,
     "web_search": _t_web_search,
@@ -704,11 +752,16 @@ def run_tool(session: Session, name: str, raw_args: str) -> str:
             if not features.is_read_only_cmd(str(args.get("cmd") or "")):
                 return ("DITOLAK: izin L0 (BACA) hanya mengizinkan perintah baca-saja. "
                         "Beri tahu user bahwa dia bisa menaikkan izin.")
-        elif name not in READ_ONLY_TOOLS:
+        elif name not in READ_ONLY_TOOLS and name not in V3_LOW_RISK:
             return (f"DITOLAK: izin L0 (BACA) tidak mengizinkan alat '{name}' karena "
                     "mengubah sesuatu. Beri tahu user bahwa dia bisa menaikkan izin.")
 
     fn = DISPATCH.get(name)
+    if not fn and "." in name:
+        fn = _t_v3
+        args = dict(args)
+        args["__tool__"] = name
+        raw_args = json.dumps(args)
     if not fn:
         return f"ERROR: tool '{name}' tidak ada"
     try:
@@ -726,6 +779,9 @@ def risk_of(name: str, args: dict) -> str:
     if name == "app":
         act = str(args.get("action") or "").lower()
         return "low" if act in ("list", "info", "status") else "medium"
+    if "." in name:
+        import tools_v3
+        return tools_v3.risk(name)
     if name == "phone":
         act = str(args.get("action"))
         # membaca saja: layar dan info perangkat

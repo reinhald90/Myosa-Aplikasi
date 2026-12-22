@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Hasil satu operasi native.
@@ -79,13 +80,19 @@ class MyosaAndroidBridge {
       if (raw == null) return NativeResult.failure('tidak ada jawaban platform');
       return NativeResult.fromJson(raw);
     } on MissingPluginException {
-      return NativeResult.failure('jembatan native tidak tersedia (bukan Android)');
+      // Bedakan "bukan Android" vs "jembatan belum terdaftar" (v7.0.0).
+      final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      return NativeResult.failure(isAndroid
+          ? 'jembatan native belum terdaftar di Android (method channel myosa/native)'
+          : 'jembatan native tidak tersedia (bukan Android)');
     } catch (e) {
       return NativeResult.failure('$e');
     }
   }
 
   // ------------------------------------------------------------ info
+
+  Future<NativeResult> bridgeHealth() => _call('bridge_health');
 
   Future<NativeResult> info() => _call('info');
   Future<NativeResult> battery() => _call('battery');

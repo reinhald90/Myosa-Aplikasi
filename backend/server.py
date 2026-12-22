@@ -53,10 +53,14 @@ import github as gh
 import history
 import mcp as mcphub
 import providers
+import tasks as taskstore
+import events
+import versions
+import tools_v3
 from device import BRIDGE
 
 APP_NAME = "Myosa App Backend"
-VERSION = "3.0.0"
+VERSION = versions.BACKEND_VERSION
 
 CFG_DIR = Path(os.path.expanduser("~/.myosa-app"))
 CFG_FILE = CFG_DIR / "config.json"
@@ -362,6 +366,9 @@ def health() -> dict:
         "ok": True,
         "app": APP_NAME,
         "version": VERSION,
+        "api_version": versions.API_VERSION,
+        "engine_version": versions.ENGINE_VERSION,
+        "app_version": versions.APP_VERSION,
         "time": int(time.time()),
         "host": socket.gethostname(),
         "you_must_send_token": True,
@@ -375,6 +382,11 @@ def info() -> dict:
     masked = (key[:4] + "…" + key[-4:]) if len(key) > 12 else ("tersimpan" if key else "")
     return {
         "version": VERSION,
+        "versions": versions.info(),
+        "api_version": versions.API_VERSION,
+        "engine_version": versions.ENGINE_VERSION,
+        "app_version": versions.APP_VERSION,
+        "release": versions.RELEASE_NAME,
         "hostname": socket.gethostname(),
         "os": platform.platform(),
         "workdir": CFG.get("default_workdir"),
@@ -386,8 +398,10 @@ def info() -> dict:
             "has_key": bool(key),
         },
         "sessions": len(SESSIONS),
-        "engine_version": 1,
         "device": BRIDGE.status(),
+        "devices": BRIDGE.devices(),
+        "capabilities": tools_v3.capabilities(),
+        "tasks": taskstore.stats(),
     }
 
 
@@ -1793,6 +1807,127 @@ def project_assign(body: AssignIn) -> dict:
         return chatplus.project_assign(body.session_id, body.project_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+# ====================================================================== V3.0.0
+# Task store, multi-device, automation, workspace, events.
+
+@app.get("/api/versions", dependencies=[Depends(auth)])
+def get_versions() -> dict:
+    return {"versions": versions.info(), "changelog": versions.CHANGELOG}
+
+
+@app.get("/api/tasks", dependencies=[Depends(auth)])
+def tasks_list(status: str = Query(default=""), limit: int = Query(default=50, ge=1, le=200)) -> dict:
+    rows = taskstore.list_tasks(status=status, limit=limit)
+    return {"tasks": rows, "count": len(rows), "stats": taskstore.stats()}
+
+
+class TaskIn(BaseModel):
+    kind: str = "automation"
+    title: str
+    args: dict = Field(default_factory=dict)
+    device_id: str = ""
+    session_id: str = ""
+
+
+@app.post("/api/tasks", dependencies=[Depends(auth)])
+def task_create(body: TaskIn) -> dict:
+    t = taskstore.create(body.kind, body.title, body.args, body.device_id, body.session_id)
+    return {"ok": True, "task": t}
+
+
+@app.get("/api/tasks/{tid}", dependencies=[Depends(auth)])
+def task_get(tid: str) -> dict:
+    t = taskstore.get(tid)
+    if not t:
+        raise HTTPException(status_code=404, detail="task tidak ada")
+    return {"task": t}
+
+
+class TaskUpdateIn(BaseModel):
+    status: str | None = None
+    result: str | None = None
+    error: str | None = None
+
+
+@app.post("/api/tasks/{tid}", dependencies=[Depends(auth)])
+def task_update(tid: str, body: TaskUpdateIn) -> dict:
+    fields = {k: v for k, v in body.model_dump().items() if v is not None}
+    try:
+        t = taskstore.update(tid, **fields)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not t:
+        raise HTTPException(status_code=404, detail="task tidak ada")
+    return {"ok": True, "task": t}
+
+
+class TaskStepIn(BaseModel):
+    label: str
+    status: str = "running"
+    detail: str = ""
+
+
+@app.post("/api/tasks/{tid}/step", dependencies=[Depends(auth)])
+def task_step(tid: str, body: TaskStepIn) -> dict:
+    t = taskstore.add_event(tid, body.label, body.status, body.detail)
+    if not t:
+        raise HTTPException(status_code=404, detail="task tidak ada")
+    return {"ok": True, "task": t}
+
+
+@app.post("/api/tasks/{tid}/cancel", dependencies=[Depends(auth)])
+def task_cancel(tid: str) -> dict:
+    t = taskstore.cancel(tid)
+    if not t:
+        raise HTTPException(status_code=404, detail="task tidak ada")
+    return {"ok": True, "task": t}
+
+
+@app.get("/api/events", dependencies=[Depends(auth)])
+def events_list(since: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=500)) -> dict:
+    rows = events.since(since, limit)
+    return {"events": rows, "count": len(rows), "last_seq": events.last_seq()}
+
+
+@app.get("/api/devices", dependencies=[Depends(auth)])
+def devices_list() -> dict:
+    rows = BRIDGE.devices()
+    return {"devices": rows, "count": len(rows), "status": BRIDGE.status()}
+
+
+@app.get("/api/automation", dependencies=[Depends(auth)])
+def automation_info() -> dict:
+    """Kemampuan automasi yang dikenal backend + status perangkat."""
+    return {
+        "tools": tools_v3.TOOLS_V3,
+        "capabilities": tools_v3.capabilities(),
+        "device": BRIDGE.status(),
+        "tasks": taskstore.stats(),
+    }
+
+
+class WorkspaceIn(BaseModel):
+    session_id: str = "default"
+
+
+@app.get("/api/workspace", dependencies=[Depends(auth)])
+def workspace_get(session_id: str = Query(default="default")) -> dict:
+    """Media & workspace: hitung lampiran nyata per sesi + status penyimpanan."""
+    stats = attachments.stats()
+    rec = history.load(session_id) or {}
+    per_session = 0
+    for m in rec.get("messages") or []:
+        per_session += len(m.get("attachments") or [])
+    return {
+        "session_id": session_id,
+        "attachments_session": per_session,
+        "attachments_total": stats.get("count", 0),
+        "bytes_total": stats.get("bytes", 0),
+        "storage": stats,
+        "messages": len(rec.get("messages") or []),
+    }
 
 
 @app.exception_handler(HTTPException)

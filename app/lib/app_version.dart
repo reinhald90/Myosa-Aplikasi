@@ -6,14 +6,14 @@ class AppVersion {
   const AppVersion._();
 
   /// Versi semantik tanpa build number.
-  static const String name = '6.0.0';
+  static const String name = '7.0.0';
 
   /// Build number (naik tiap rilis APK).
-  static const int build = 25;
+  static const int build = 26;
 
   /// Label lengkap untuk ditampilkan, mis. "1.6.0 (10)".
   static String get label => '$name ($build)';
 
   /// Nama rilis yang dibaca manusia.
-  static const String codename = 'Android Automation Engine';
+  static const String codename = 'Myosa V3 Complete Upgrade';
 }

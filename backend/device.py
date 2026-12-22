@@ -71,6 +71,39 @@ class DeviceBridge:
         self.connected_at: float = 0.0
         # kanal klien: "phone" (WS /ws/phone) atau "device" (WS /ws/device).
         self.channel: str = ""
+        # v3.0.0: daftar perangkat (device_id -> {ws, info, since, last_seen, channel})
+        self._devices: dict[str, dict[str, Any]] = {}
+        # dedup perintah: cmd_id -> waktu (jangan jalankan dua kali)
+        self._seen: dict[str, float] = {}
+
+    def devices(self) -> list[dict[str, Any]]:
+        """Daftar perangkat yang terhubung (v3.0.0: multi-device)."""
+        out = []
+        for did, d in self._devices.items():
+            out.append({
+                "device_id": did,
+                "connected": d.get("ws") is not None,
+                "info": dict(d.get("info") or {}),
+                "connected_for": round(time.time() - d.get("since", 0), 1),
+                "last_seen": d.get("last_seen", 0),
+                "channel": d.get("channel", ""),
+            })
+        if not out and self.connected:
+            out.append({
+                "device_id": "default", "connected": True,
+                "info": dict(self.info),
+                "connected_for": round(time.time() - self.connected_at, 1),
+                "last_seen": self.connected_at, "channel": self.channel,
+            })
+        return out
+
+    def target_id(self, device_id: str = "") -> str:
+        """Pilih perangkat target: device_id eksplisit atau perangkat utama."""
+        if device_id and device_id in self._devices:
+            return device_id
+        if self._devices:
+            return next(iter(self._devices.keys()))
+        return ""
 
     def describe(self) -> dict[str, Any]:
         st = self.status()
@@ -96,13 +129,16 @@ class DeviceBridge:
 
     # ------------------------------------------------------------ koneksi
 
-    async def attach(self, ws: Any, channel: str = "phone") -> None:
+    async def attach(self, ws: Any, channel: str = "phone", device_id: str = "") -> None:
+        did = (device_id or "default").strip()[:48]
         async with self._lock:
             old = self._ws
             self._ws = ws
             self.channel = channel
             self.connected_at = time.time()
             self.info = {}
+            self._devices[did] = {"ws": ws, "info": {}, "since": time.time(),
+                                  "last_seen": time.time(), "channel": channel}
         if old is not None and old is not ws:
             try:
                 await old.close()
@@ -114,6 +150,9 @@ class DeviceBridge:
             if self._ws is ws:
                 self._ws = None
                 self.info = {}
+            for did, d in list(self._devices.items()):
+                if d.get("ws") is ws:
+                    self._devices.pop(did, None)
         # batalkan semua perintah yang menggantung
         for fut in list(self._pending.values()):
             if not fut.done():
@@ -122,6 +161,37 @@ class DeviceBridge:
 
     def set_info(self, info: dict) -> None:
         self.info = dict(info or {})
+        # perbarui info perangkat yang cocok (device_id dari info, atau yang terbaru)
+        did = str(self.info.get("device_id") or "")
+        if did and did in self._devices:
+            self._devices[did]["info"] = dict(self.info)
+            self._devices[did]["last_seen"] = time.time()
+        elif self._devices:
+            first = next(iter(self._devices.values()))
+            first["info"] = dict(self.info)
+            first["last_seen"] = time.time()
+
+    def heartbeat(self, device_id: str = "", info: dict | None = None) -> bool:
+        """Catat detak perangkat (dipanggil saat ping/pong dari HP)."""
+        did = device_id or self.target_id()
+        d = self._devices.get(did)
+        if not d:
+            return False
+        d["last_seen"] = time.time()
+        if info:
+            d["info"].update(info)
+        return True
+
+    def dedup(self, cmd_id: str, window: float = 30.0) -> bool:
+        """True bila cmd_id sudah pernah dilihat dalam `window` detik."""
+        now = time.time()
+        for k, t in list(self._seen.items()):
+            if now - t > window:
+                self._seen.pop(k, None)
+        if cmd_id in self._seen:
+            return True
+        self._seen[cmd_id] = now
+        return False
 
     def resolve(self, cmd_id: str, result: dict) -> bool:
         fut = self._pending.pop(cmd_id, None)

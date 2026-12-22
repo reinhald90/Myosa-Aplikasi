@@ -48,6 +48,7 @@ class MainActivity : FlutterActivity() {
             "saf_pick", "saf_list", "saf_read", "saf_write", "file_pick",
             "app_files", "shell", "shell_cancel", "shell_cwd", "shell_cd", "shell_history",
             "screenshot_start", "screenshot_capture", "screenshot_stop", "screenshot_status",
+            "bridge_health",
             // v6.0.0: automasi aplikasi (MyosaAppAutomation)
             "app_list", "app_info", "app_open", "app_activity", "app_deeplink",
             "app_share_files", "app_automation_status", "app_settings",
@@ -166,7 +167,8 @@ class MainActivity : FlutterActivity() {
                 "controlling" to MyosaAccessibilityService.overlayActive(),
                 "model" to "${Build.MANUFACTURER} ${Build.MODEL}",
                 "android" to Build.VERSION.SDK_INT,
-                "package" to packageName
+                "package" to packageName,
+                "app_version" to (packageManager.getPackageInfo(packageName, 0).versionName ?: "")
             ))
 
             "openSettings" -> {
@@ -375,6 +377,14 @@ class MainActivity : FlutterActivity() {
             // v6.0.0: operasi baca WAJIB mengembalikan {"ok": true, ...data}.
             // Sebelumnya deviceInfo()/battery()/dst tidak punya field "ok",
             // sehingga Dart menganggapnya gagal dan UI menampilkan "-".
+            "bridge_health" -> ok(org.json.JSONObject()
+                .put("ok", true)
+                .put("channel", "myosa/native")
+                .put("android", Build.VERSION.SDK_INT)
+                .put("package", packageName)
+                .put("activity_ready", true)
+                .put("native_ops", NATIVE_ALLOWLIST.size)
+                .put("result", "jembatan native siap"))
             "info" -> ok(withData(b.deviceInfo(this)))
             "battery" -> ok(withData(b.battery(this)))
             "storage" -> ok(withData(b.storage(this)))
@@ -578,6 +588,27 @@ class MainActivity : FlutterActivity() {
                     (args["duration_ms"] as? Number)?.toLong() ?: 300L))
                 "scroll" -> ok(result, svc.scroll(args["direction"] as? String ?: "down"))
                 "input_text" -> ok(result, svc.setTextOnFocused(args["text"] as? String ?: ""))
+                "wait_for" -> {
+                    val needle = (args["text"] as? String) ?: ""
+                    val timeout = ((args["timeout_ms"] as? Number)?.toLong() ?: 5000L)
+                        .coerceIn(500L, 20000L)
+                    Thread {
+                        val deadline = System.currentTimeMillis() + timeout
+                        var found = false
+                        while (System.currentTimeMillis() < deadline) {
+                            val r = svc.findNodes(needle)
+                            if (r.contains("\"count\":") && !r.contains("\"count\": 0")) {
+                                found = true; break
+                            }
+                            try { Thread.sleep(250) } catch (_: InterruptedException) {}
+                        }
+                        runOnUiThread {
+                            result.success(mapOf("ok" to found,
+                                "result" to if (found) "elemen '$needle' muncul"
+                                else "elemen '$needle' tidak muncul dalam ${timeout}ms"))
+                        }
+                    }.start()
+                }
                 "key" -> ok(result, svc.globalAction(args["key"] as? String ?: "back"))
                 "notifications" -> result.success(mapOf("ok" to true,
                     "result" to notificationsSummary(args["text"] as? String ?: "")))
