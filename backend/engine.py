@@ -238,6 +238,31 @@ TOOLS = [
             {"action": ("string", "list|create|restore|delete"),
              "name": ("string", "nama snapshot untuk restore/delete"),
              "note": ("string", "catatan untuk create")}, ["action"]),
+    _schema("research",
+            "Riset mendalam di web (browser sungguhan): susun sub-pertanyaan, cari, baca, "
+            "lalu hasilkan laporan dengan sitasi [n]. Balikkan id riset; lihat hasilnya "
+            "dengan action='get'.",
+            {"query": ("string", "topik riset"),
+             "action": ("string", "start|get|list, default start"),
+             "id": ("string", "id riset untuk action=get"),
+             "use_model": ("boolean", "perkaya laporan dengan model, default false")},
+            ["query"]),
+    _schema("knowledge_add",
+            "Tambah dokumen ke Perpustakaan Pengetahuan (indeks BM25 lokal): teks, "
+            "file teks di server (path), atau seluruh sesi chat (session_id).",
+            {"title": ("string", "judul dokumen"),
+             "text": ("string", "isi teks"),
+             "path": ("string", "path file teks di server"),
+             "session_id": ("string", "id sesi chat")}, []),
+    _schema("knowledge_search",
+            "Cari di Perpustakaan Pengetahuan lokal dengan skor BM25 nyata.",
+            {"query": ("string", "kata kunci"), "limit": ("integer", "jumlah hasil, default 5")},
+            ["query"]),
+    _schema("compare_models",
+            "Kirim satu prompt ke 2-4 model sekaligus (paralel) lalu bandingkan jawaban, "
+            "waktu, dan galat masing-masing.",
+            {"prompt": ("string", "pertanyaan"),
+             "models": ("string", "nama model dipisah koma")}, ["prompt", "models"]),
     _schema("spawn_agents",
             "Jalankan 1-4 sub-agen PARALEL yang hanya membaca, lalu kembalikan ringkasan tiap agen.",
             {"tasks": ("string", "daftar tugas, satu per baris (maks 4)")}, ["tasks"]),
@@ -423,7 +448,7 @@ EXTRA_READ = {
     "note_list", "doctor", "shell", "ssh", "scp",
 }
 READ_ONLY_TOOLS |= EXTRA_READ
-READ_ONLY_TOOLS |= {"web_search", "web_fetch", "link_info", "web_browse", "cache_stats"}
+READ_ONLY_TOOLS |= {"web_search", "web_fetch", "link_info", "web_browse", "cache_stats", "knowledge_search"}
 try:
     import tools_v3 as _tv3
     READ_ONLY_TOOLS |= {n for n, v in _tv3.TOOLS_V3.items() if v.get("risk") == "low"}
@@ -895,6 +920,79 @@ DISPATCH.update({
 })
 
 
+def _t_research(s: Session, a: dict) -> str:
+    import riset
+    action = str(a.get("action") or "start").lower()
+    if action == "list":
+        return cut(json.dumps(riset.research_list(10), ensure_ascii=False, indent=1))
+    if action == "get":
+        rid = str(a.get("id") or "").strip()
+        if not rid:
+            return "ERROR: id riset wajib untuk action=get"
+        d = riset.research_get(rid)
+        if not d:
+            return f"ERROR: riset {rid} tidak ada"
+        return cut(f"status: {d.get('status')}\nquery: {d.get('query')}\n\n"
+                   f"{d.get('report') or d.get('error') or '(belum ada laporan)'}")
+    q = str(a.get("query") or "").strip()
+    r = riset.research_start(q, use_model=bool(a.get("use_model")))
+    if not r.get("ok"):
+        return f"ERROR: {r.get('error')}"
+    return (f"riset dimulai: id={r['id']} status={r['status']}\n"
+            f"Panggil research action=get id={r['id']} untuk membaca laporan.")
+
+
+def _t_knowledge_add(s: Session, a: dict) -> str:
+    import riset
+    if str(a.get("path") or "").strip():
+        r = riset.knowledge_add_file(s.path(str(a["path"])), str(a.get("title") or ""))
+    elif str(a.get("session_id") or "").strip():
+        r = riset.knowledge_add_session(str(a["session_id"]))
+    else:
+        r = riset.knowledge_add(str(a.get("title") or ""), str(a.get("text") or ""))
+    return json.dumps(r, ensure_ascii=False)
+
+
+def _t_knowledge_search(s: Session, a: dict) -> str:
+    import riset
+    q = str(a.get("query") or "").strip()
+    r = riset.knowledge_search(q, int(a.get("limit") or 5))
+    if not r.get("ok"):
+        return f"ERROR: {r.get('error')}"
+    if not r.get("results"):
+        return r.get("note") or f"(tidak ada hasil untuk '{q}')"
+    lines = []
+    for i, x in enumerate(r["results"], 1):
+        lines.append(f"[{i}] {x['title']} (skor {x['score']})\n{x['text']}")
+    return cut("\n\n".join(lines))
+
+
+def _t_compare_models(s: Session, a: dict) -> str:
+    import riset
+    prompt = str(a.get("prompt") or "").strip()
+    models = [m.strip() for m in str(a.get("models") or "").split(",") if m.strip()]
+    try:
+        import asyncio
+        r = asyncio.run(riset.compare_models(prompt, models))
+    except RuntimeError:
+        return "ERROR: compare_models async harus dipanggil lewat run_tool_async"
+    if not r.get("ok"):
+        return f"ERROR: {r.get('error')}"
+    lines = [r.get("note", "")]
+    for x in r["results"]:
+        lines.append(f"## {x['model']} ({x['elapsed_ms']} ms, {x['chars']} karakter)\n"
+                     f"{x['text'] if x['ok'] else 'GAGAL: ' + x['error']}")
+    return cut("\n\n".join(lines))
+
+
+DISPATCH.update({
+    "research": _t_research,
+    "knowledge_add": _t_knowledge_add,
+    "knowledge_search": _t_knowledge_search,
+    "compare_models": _t_compare_models,
+})
+
+
 # Diisi main.py saat start (dipakai tool doctor).
 CFG_FOR_DOCTOR: dict = {}
 
@@ -1173,6 +1271,23 @@ async def run_tool_async(session: "Session", name: str, raw_args: str) -> str:
                     "lalu tekan 'Sambungkan HP'.")
         args = {k: v for k, v in a.items() if k != "action" and v is not None}
         return str(await BRIDGE.run("native:" + op, args))
+
+    if name == "compare_models":
+        import riset
+        try:
+            a = json.loads(raw_args or "{}")
+        except Exception:
+            a = {}
+        prompt = str(a.get("prompt") or "").strip()
+        models = [m.strip() for m in str(a.get("models") or "").split(",") if m.strip()]
+        r = await riset.compare_models(prompt, models)
+        if not r.get("ok"):
+            return f"ERROR: {r.get('error')}"
+        lines = [r.get("note", "")]
+        for x in r["results"]:
+            lines.append(f"## {x['model']} ({x['elapsed_ms']} ms, {x['chars']} karakter)\n"
+                         f"{x['text'] if x['ok'] else 'GAGAL: ' + x['error']}")
+        return cut("\n\n".join(lines))
 
     if name in ("cache_stats", "cache_clean"):
         import v820

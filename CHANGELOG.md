@@ -1,5 +1,37 @@
 # Changelog — Myosa
 
+## Myosa Backend V3.2.0 + Android v8.3.0 (2026-12-22) — Deep Research & Perpustakaan
+
+### Backend
+- `riset.py` — tiga fitur baru dengan data nyata:
+  - **Deep Research** (`/api/research`): susun sub-pertanyaan → cari web lewat
+    Chromium (`browser.search`) → baca halaman → petakan temuan ke sub-pertanyaan
+    → laporan Markdown dengan sitasi `[n]` + daftar sumber. Jalan di latar,
+    status bisa dipantau (`queued/running/done/failed`), langkah tercatat.
+    `use_model=true` memperkaya laporan dengan model (gagal → laporan template tetap).
+  - **Perpustakaan Pengetahuan** (`/api/knowledge`): ingest teks / file teks server /
+    seluruh pesan sesi chat → potongan ~800 karakter → indeks **BM25 nyata**
+    (k1=1.5, b=0.75, IDF korpus) → cari dengan skor + cuplikan, hapus dokumen.
+  - **Bandingkan Model** (`/api/compare`): satu prompt ke 2-4 model paralel lewat
+    `providers.stream`, hasil berisi jawaban, waktu (ms), jumlah karakter, galat.
+- Tool agent baru: `research`, `knowledge_add`, `knowledge_search`, `compare_models`
+  (`compare_models` lewat `run_tool_async`).
+- `versions.py`: backend 3.2.0, app 8.3.0.
+
+### Android v8.3.0 (build 41)
+- Layar baru: **Deep Research** (mulai, pantau langkah, baca laporan + sumber),
+  **Pengetahuan** (tambah, cari dengan skor, hapus), **Bandingkan Model**
+  (jawaban berdampingan + waktu nyata).
+- Terdaftar di drawer, judul layar, dan deep link (`?view=research|knowledge|compare`).
+- `AppVersion` 8.3.0 (41), pubspec 8.3.0+41, codename "Deep Research & Perpustakaan".
+
+### Uji
+- `backend/uji_v830.py` — 29/29 lulus (riset nyata ke web, BM25, compare paralel).
+- Uji lama lulus semua (v300 40/40, v310 25/25, v320 18/18, v330 7/7, v400 22/22,
+  v810 8/8, v820 30/30, attachments 20/20, riwayat 12/12, integrasi 24/24, jembatan 8/8).
+- `flutter analyze` bersih; `flutter test` 155 lulus (termasuk `v830_screens_test.dart`).
+- APK: `myosa-agent-8.3.0.apk` (25.3 MB), sha256 `0175966a1707ad011385c77883ba724bd5915606ec0ef557e68274cbb9ec39dd`.
+
 ## Myosa Backend V3.1.0 + Android v8.2.0 (2026-12-22) — Cache Nyata & Browser Web
 
 ### Backend

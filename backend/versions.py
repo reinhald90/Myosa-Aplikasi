@@ -13,14 +13,27 @@ Dipakai oleh /health, /api/info, log startup, dan uji.
 """
 from __future__ import annotations
 
-BACKEND_VERSION = "3.1.0"
+BACKEND_VERSION = "3.2.0"
 API_VERSION = "v3"
 ENGINE_VERSION = 2
-APP_VERSION = "8.2.0"
+APP_VERSION = "8.3.0"
 AGENT_VERSION = "7.1.0"
-RELEASE_NAME = "Myosa Backend V3.1.0"
+RELEASE_NAME = "Myosa Backend V3.2.0"
 
 CHANGELOG = [
+    {
+        "version": "3.2.0",
+        "date": "2026-12-22",
+        "title": "Myosa Backend V3.2.0 + Android v8.3.0 — Deep Research, Perpustakaan Pengetahuan, Bandingkan Model",
+        "notes": [
+            "riset.py: Deep Research bertahap (sub-pertanyaan -> cari web nyata via Chromium -> baca -> petakan temuan -> laporan Markdown + sitasi [n]), status dipantau",
+            "riset.py: Perpustakaan Pengetahuan dengan indeks BM25 nyata (ingest teks/file/sesi, cari dengan skor, hapus)",
+            "riset.py: Bandingkan Model — satu prompt ke 2-4 model paralel lewat provider, waktu & galat nyata",
+            "endpoint: /api/research, /api/knowledge, /api/knowledge/search, /api/compare",
+            "tool agent: research, knowledge_add, knowledge_search, compare_models",
+            "Android v8.3.0: layar Deep Research, Pengetahuan, Bandingkan Model",
+        ],
+    },
     {
         "version": "3.1.0",
         "date": "2026-12-22",

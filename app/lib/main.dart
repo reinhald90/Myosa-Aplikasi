@@ -22,6 +22,9 @@ import 'templates_screen_v820.dart';
 import 'search_all_screen_v820.dart';
 import 'snapshot_screen_v820.dart';
 import 'webbrowse_screen_v820.dart';
+import 'research_screen_v830.dart';
+import 'knowledge_screen_v830.dart';
+import 'compare_screen_v830.dart';
 import 'history_models.dart';
 import 'models.dart';
 import 'myosa_drawer.dart';
@@ -97,6 +100,9 @@ class _RootShellState extends State<RootShell> {
       'searchall': NavTarget.searchAll,
       'snapshot': NavTarget.snapshot,
       'webbrowse': NavTarget.webBrowse,
+      'research': NavTarget.research,
+      'knowledge': NavTarget.knowledge,
+      'compare': NavTarget.compare,
       'server': NavTarget.vps,
       'secondary': NavTarget.secondary,
       'provider': NavTarget.provider,
@@ -317,6 +323,9 @@ class _RootShellState extends State<RootShell> {
         NavTarget.searchAll => 'Pencarian Global',
         NavTarget.snapshot => 'Snapshot',
         NavTarget.webBrowse => 'Browser Web',
+        NavTarget.research => 'Deep Research',
+        NavTarget.knowledge => 'Perpustakaan Pengetahuan',
+        NavTarget.compare => 'Bandingkan Model',
         _ => 'Myosa',
       };
 
@@ -381,6 +390,9 @@ class _RootShellState extends State<RootShell> {
         SearchAllScreen(onOpenSession: (id) => _openSession(id)),
       NavTarget.snapshot => const SnapshotScreen(),
       NavTarget.webBrowse => const WebBrowseScreen(),
+      NavTarget.research => const ResearchScreen(),
+      NavTarget.knowledge => const KnowledgeScreen(),
+      NavTarget.compare => const CompareScreen(),
       NavTarget.secondary => const SecondaryScreen(),
       NavTarget.settings => const SettingsScreen(),
       NavTarget.about => const AboutScreen(),

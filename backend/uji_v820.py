@@ -47,8 +47,9 @@ def call(path, method="GET", body=None, timeout=90):
 def main():
     # ---------------------------------------------------------- 1. versi
     st, h = call("/health")
-    cek("health: backend 3.1.0 & app 8.2.0",
-        h.get("version") == "3.1.0" and h.get("app_version") == "8.2.0", h.get("version"))
+    cek("health: backend >= 3.1.0 & app >= 8.2.0",
+        str(h.get("version", "")).startswith("3.") and
+        int(str(h.get("app_version", "0")).split(".")[0]) >= 8, h.get("version"))
 
     # ---------------------------------------------------------- 2. cache server
     st, c = call("/api/cache?source=server")

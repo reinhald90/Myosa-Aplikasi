@@ -33,6 +33,9 @@ enum NavTarget {
   searchAll,
   snapshot,
   webBrowse,
+  research,
+  knowledge,
+  compare,
   about,
 }
 
@@ -287,6 +290,12 @@ class _MyosaDrawerState extends State<MyosaDrawer> {
                       NavTarget.snapshot),
                   _item(Icons.travel_explore, 'Browser Web',
                       NavTarget.webBrowse),
+                  _item(Icons.science_outlined, 'Deep Research',
+                      NavTarget.research),
+                  _item(Icons.library_books_outlined, 'Pengetahuan',
+                      NavTarget.knowledge),
+                  _item(Icons.compare_arrows, 'Bandingkan Model',
+                      NavTarget.compare),
 
                   _divider('Configuration'),
                   _item(Icons.settings_outlined, 'Settings', NavTarget.settings),

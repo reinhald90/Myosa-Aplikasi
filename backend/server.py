@@ -62,6 +62,7 @@ import events
 import versions
 import tools_v3
 import v820
+import riset
 from device import BRIDGE
 
 APP_NAME = "Myosa App Backend"
@@ -2363,6 +2364,96 @@ def webbrowse(body: WebBrowseIn) -> dict:
 def webbrowse_status() -> dict:
     import browser as webbrowser
     return webbrowser.stats()
+
+
+# ====================================================================== v3.2.0
+# Deep Research, Perpustakaan Pengetahuan (BM25), Bandingkan Model.
+
+class ResearchIn(BaseModel):
+    query: str
+    use_model: bool = False
+
+
+class KnowledgeIn(BaseModel):
+    title: str = ""
+    text: str = ""
+    path: str = ""
+    session_id: str = ""
+
+
+class CompareIn(BaseModel):
+    prompt: str
+    models: list[str] = Field(default_factory=list)
+    system: str = ""
+    max_tokens: int = 700
+
+
+@app.post("/api/research", dependencies=[Depends(auth)])
+async def research_start(body: ResearchIn) -> dict:
+    """Mulai riset mendalam (latar belakang). Pantau lewat GET /api/research/{id}."""
+    r = riset.research_start(body.query, use_model=body.use_model)
+    if not r.get("ok"):
+        raise HTTPException(status_code=400, detail=r.get("error"))
+    return r
+
+
+@app.get("/api/research", dependencies=[Depends(auth)])
+def research_list(limit: int = Query(default=20, ge=1, le=100)) -> dict:
+    rows = riset.research_list(limit)
+    return {"ok": True, "count": len(rows), "items": rows}
+
+
+@app.get("/api/research/{rid}", dependencies=[Depends(auth)])
+def research_get(rid: str) -> dict:
+    d = riset.research_get(rid)
+    if not d:
+        raise HTTPException(status_code=404, detail="riset tidak ada")
+    return {"ok": True, **d}
+
+
+@app.get("/api/knowledge", dependencies=[Depends(auth)])
+def knowledge_list() -> dict:
+    rows = riset.knowledge_list()
+    return {"ok": True, "count": len(rows), "docs": rows}
+
+
+@app.post("/api/knowledge", dependencies=[Depends(auth)])
+def knowledge_add(body: KnowledgeIn) -> dict:
+    if body.path.strip():
+        r = riset.knowledge_add_file(body.path.strip(), body.title.strip())
+    elif body.session_id.strip():
+        r = riset.knowledge_add_session(body.session_id.strip())
+    else:
+        r = riset.knowledge_add(body.title, body.text)
+    if not r.get("ok"):
+        raise HTTPException(status_code=400, detail=r.get("error"))
+    return r
+
+
+@app.delete("/api/knowledge/{kid}", dependencies=[Depends(auth)])
+def knowledge_delete(kid: str) -> dict:
+    r = riset.knowledge_delete(kid)
+    if not r.get("ok"):
+        raise HTTPException(status_code=404, detail=r.get("error"))
+    return r
+
+
+@app.get("/api/knowledge/search", dependencies=[Depends(auth)])
+def knowledge_search(q: str = Query(..., min_length=1),
+                     limit: int = Query(default=5, ge=1, le=20)) -> dict:
+    r = riset.knowledge_search(q, limit)
+    if not r.get("ok"):
+        raise HTTPException(status_code=400, detail=r.get("error"))
+    return r
+
+
+@app.post("/api/compare", dependencies=[Depends(auth)])
+async def compare_models(body: CompareIn) -> dict:
+    """Kirim satu prompt ke 2-4 model paralel; tampilkan jawaban & waktu nyata."""
+    r = await riset.compare_models(body.prompt, body.models, body.system, body.max_tokens)
+    if not r.get("ok"):
+        raise HTTPException(status_code=400, detail=r.get("error"))
+    return r
 
 
 @app.exception_handler(HTTPException)
