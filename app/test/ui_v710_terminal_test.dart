@@ -11,9 +11,9 @@ Widget _wrap(Widget child) => MaterialApp(
 
 void main() {
   group('v7.1.0 Terminal Engine & Native Bridge', () {
-    test('versi aplikasi 7.5.0 build 32', () {
-      expect(AppVersion.name, '7.5.0');
-      expect(AppVersion.build, 32);
+    test('versi aplikasi 7.6.0 build 33', () {
+      expect(AppVersion.name, '7.6.0');
+      expect(AppVersion.build, 33);
     });
 
     testWidgets('terminal punya pemilih lingkungan VPS ini / Remote', (t) async {

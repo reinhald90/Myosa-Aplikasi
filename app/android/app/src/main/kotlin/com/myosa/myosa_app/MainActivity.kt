@@ -52,7 +52,8 @@ class MainActivity : FlutterActivity() {
             "toast", "vibrate", "notification", "clipboard_get", "clipboard_set",
             "tts", "open_url", "dial", "share",
             "saf_pick", "saf_list", "saf_read", "saf_write", "saf_import", "file_pick",
-            "app_files", "shell", "shell_cancel", "shell_cwd", "shell_cd", "shell_history",
+            "app_files", "cache_stats", "cache_clean",
+            "shell", "shell_cancel", "shell_cwd", "shell_cd", "shell_history",
             "screenshot_start", "screenshot_capture", "screenshot_stop", "screenshot_status",
             "bridge_health",
             // v6.0.0: automasi aplikasi (MyosaAppAutomation)
@@ -501,6 +502,8 @@ class MainActivity : FlutterActivity() {
             "saf_write" -> ok(MyosaStorageBridge.write(this,
                 (a["name"] as? String) ?: "myosa.txt", (a["content"] as? String) ?: ""))
             "app_files" -> ok(MyosaStorageBridge.appFiles(this))
+            "cache_stats" -> ok(MyosaCacheCleaner.stats(this))
+            "cache_clean" -> ok(MyosaCacheCleaner.clean(this, (a["which"] as? String) ?: "all"))
 
             "shell" -> MyCommandExecutor.run(this, (a["command"] as? String) ?: "",
                 (a["timeout_ms"] as? Number)?.toLong() ?: 30000) { o ->

@@ -158,6 +158,9 @@ class MyosaAndroidBridge {
 
   Future<NativeResult> safPick() => _call('saf_pick');
   Future<NativeResult> safImport() => _call('saf_import');
+  Future<NativeResult> cacheStats() => _call('cache_stats');
+  Future<NativeResult> cacheClean({String which = 'all'}) =>
+      _call('cache_clean', {'which': which});
   Future<NativeResult> backgroundStart() => _call('backgroundStart');
   Future<NativeResult> backgroundStop() => _call('backgroundStop');
   Future<NativeResult> backgroundStatus() => _call('backgroundStatus');

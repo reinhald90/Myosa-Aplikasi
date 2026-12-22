@@ -34,6 +34,7 @@ class _DeviceScreenState extends State<DeviceScreen> {
   bool _bgRunning = false;
   String _bgInfo = '';
   String _importInfo = '';
+  String _cacheInfo = '';
   bool _loading = false;
   String _infoError = '';
   bool _loaded = false;
@@ -136,8 +137,12 @@ class _DeviceScreenState extends State<DeviceScreen> {
     final feat = await b.featureStatus();
     final br = await b.bridgeHealth();
     final bg = await b.backgroundStatus();
+    final cs = await b.cacheStats();
     if (!mounted) return;
     setState(() {
+      _cacheInfo = cs.ok
+          ? 'cache ${cs.data['total_bytes'] ?? 0} byte'
+          : '';
       _bgRunning = bg.ok && bg.data['running'] == true;
       _bgInfo = bg.ok ? 'berjalan ${bg.data['uptime_s'] ?? 0}s · ${bg.data['history_count'] ?? 0} catatan' : '';
       _bridge = br.ok ? br.data : {};
@@ -167,6 +172,30 @@ class _DeviceScreenState extends State<DeviceScreen> {
     final t = (v ?? '').toString().trim();
     if (t.isEmpty || t == '-') return fallback;
     return t;
+  }
+
+  Future<void> _cekCache() async {
+    final r = await MyosaAndroidBridge.instance.cacheStats();
+    if (!mounted) return;
+    setState(() {
+      _cacheInfo = r.ok
+          ? 'cache ${r.data['total_bytes'] ?? 0} byte · '
+              '${(r.data['parts'] as List? ?? []).map((e) => '${(e as Map)['name']}=${e['bytes']}').join(' · ')}'
+          : 'gagal cek cache: ${r.error ?? '-'}';
+    });
+  }
+
+  Future<void> _bersihkanCache() async {
+    setState(() => _busy = 'cache');
+    final r = await MyosaAndroidBridge.instance.cacheClean();
+    if (!mounted) return;
+    setState(() {
+      _busy = null;
+      _cacheInfo = r.ok
+          ? 'dibersihkan: ${r.data['freed_files'] ?? 0} berkas, '
+              '${r.data['freed_bytes'] ?? 0} byte'
+          : 'gagal bersihkan: ${r.error ?? '-'}';
+    });
   }
 
   Future<void> _toggleBackground() async {
@@ -688,6 +717,41 @@ class _DeviceScreenState extends State<DeviceScreen> {
                       key: const ValueKey('import-info'),
                       style: const TextStyle(fontSize: 11, color: Ag.dim)),
                 ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 10),
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionLabel('bersihkan cache', icon: Icons.cleaning_services_outlined),
+              Text(
+                _cacheInfo.isEmpty ? 'ketuk "Cek ukuran" untuk melihat cache' : _cacheInfo,
+                key: const ValueKey('cache-info'),
+                style: const TextStyle(fontSize: 11.5, color: Ag.dim),
+              ),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(
+                  child: SolidButton(
+                    label: 'Cek ukuran',
+                    icon: Icons.sd_storage_outlined,
+                    tone: BtnTone.ghost,
+                    onPressed: _busy == null ? _cekCache : null,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SolidButton(
+                    label: 'Bersihkan',
+                    icon: Icons.delete_sweep_outlined,
+                    tone: BtnTone.danger,
+                    onPressed: _busy == null ? _bersihkanCache : null,
+                  ),
+                ),
+              ]),
             ],
           ),
         ),
