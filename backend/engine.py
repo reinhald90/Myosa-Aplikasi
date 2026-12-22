@@ -674,6 +674,11 @@ def _t_app(s: Session, a: dict) -> str:
         return ("ERROR: HP tidak tersambung. Buka aplikasi Myosa Agent, tab HP, "
                 "lalu tekan 'Sambungkan HP'.")
     try:
+        asyncio.get_running_loop()
+        return ("ERROR: tool async harus dipanggil lewat run_tool_async (loop sudah berjalan)")
+    except RuntimeError:
+        pass
+    try:
         loop = asyncio.new_event_loop()
         try:
             out = loop.run_until_complete(BRIDGE.run("native:" + op, args))
@@ -698,6 +703,11 @@ def _t_v3(s: Session, a: dict) -> str:
                 "lalu tekan 'Sambungkan HP'.")
     args = {k: v for k, v in a.items() if k != "__tool__" and v is not None}
     try:
+        asyncio.get_running_loop()
+        return ("ERROR: tool async harus dipanggil lewat run_tool_async (loop sudah berjalan)")
+    except RuntimeError:
+        pass
+    try:
         loop = asyncio.new_event_loop()
         try:
             out = loop.run_until_complete(BRIDGE.run(op, args))
@@ -716,6 +726,11 @@ def _t_terminal(s: Session, a: dict) -> str:
     cmd = str(a.get("cmd") or "")
     host = str(a.get("host") or "")
     timeout = float(a.get("timeout") or 30)
+    try:
+        asyncio.get_running_loop()
+        return ("ERROR: tool async harus dipanggil lewat run_tool_async (loop sudah berjalan)")
+    except RuntimeError:
+        pass
     try:
         loop = asyncio.new_event_loop()
         try:
@@ -982,6 +997,78 @@ class Approvals:
         return False
 
 
+# Aksi V3 yang butuh coroutine (device.*, apps.*, automation.*, media.*, app, terminal)
+_ASYNC_PREFIXES = ("device.", "apps.", "automation.", "media.")
+_ASYNC_TOOLS = {"app", "terminal"}
+
+
+async def run_tool_async(session: "Session", name: str, raw_args: str) -> str:
+    """Versi async dari run_tool untuk tool yang memanggil coroutine.
+
+    Dipakai run_turn (berjalan di event loop) supaya BRIDGE.run / terminal.run
+    di-await di loop yang sama, bukan membuat event loop baru (itu yang dulu
+    memicu "Cannot run the event loop while another loop is running").
+    """
+    if name == "terminal":
+        import terminal as term
+        try:
+            a = json.loads(raw_args or "{}")
+        except Exception:
+            a = {}
+        env = str(a.get("env") or "local").lower()
+        cmd = str(a.get("cmd") or "")
+        host = str(a.get("host") or "")
+        timeout = float(a.get("timeout") or 30)
+        r = await term.run(env, cmd, session_id=session.id, host=host,
+                           workdir=session.workdir, timeout=timeout)
+        if not r.get("ok") and r.get("error") and not r.get("task_id"):
+            return f"ERROR: {r['error']}"
+        body = (r.get("stdout") or "") + (("\n[stderr]\n" + r["stderr"]) if r.get("stderr") else "")
+        return cut(f"task={r.get('task_id')} exit={r.get('exit')} ({r.get('elapsed')}s)\n{body}".strip())
+
+    if name == "app":
+        import tools_v3  # noqa: F401  (dipakai untuk validasi ops)
+        try:
+            a = json.loads(raw_args or "{}")
+        except Exception:
+            a = {}
+        action = str(a.get("action") or "").strip().lower()
+        mapping = {
+            "list": "app_list", "info": "app_info", "open": "app_open",
+            "activity": "app_activity", "deeplink": "app_deeplink",
+            "share_files": "app_share_files", "status": "app_automation_status",
+            "settings": "app_settings",
+        }
+        op = mapping.get(action)
+        if not op:
+            return ("ERROR: action app tidak dikenal. Pilih: list, info, open, activity, "
+                    "deeplink, share_files, status, settings")
+        from device import BRIDGE
+        if not BRIDGE.connected:
+            return ("ERROR: HP tidak tersambung. Buka aplikasi Myosa Agent, tab HP, "
+                    "lalu tekan 'Sambungkan HP'.")
+        args = {k: v for k, v in a.items() if k != "action" and v is not None}
+        return str(await BRIDGE.run("native:" + op, args))
+
+    if name in _ASYNC_TOOLS or name.startswith(_ASYNC_PREFIXES):
+        import tools_v3
+        from device import BRIDGE
+        op = tools_v3.device_op(name)
+        if not op:
+            return f"ERROR: tool V3 tidak dikenal: {name}"
+        if not BRIDGE.connected:
+            return ("ERROR: HP tidak tersambung. Buka aplikasi Myosa Agent, tab HP, "
+                    "lalu tekan 'Sambungkan HP'.")
+        try:
+            a = json.loads(raw_args or "{}")
+        except Exception:
+            a = {}
+        args = {k: v for k, v in a.items() if v is not None}
+        return str(await BRIDGE.run(op, args))
+
+    return run_tool(session, name, raw_args)
+
+
 # ------------------------------------------------------------------ agent loop
 
 def _parse_tool_calls(calls: dict[int, dict]) -> list[dict]:
@@ -1146,7 +1233,7 @@ async def run_turn(client, model: str, session: Session,
                     send = args
                 out = await BRIDGE.run(action, send)
             else:
-                out = run_tool(session, name, c["args"])
+                out = await run_tool_async(session, name, c["args"])
             await emit({"type": "tool_result", "id": call_id, "name": name,
                         "output": cut(out, 4000), "ok": not out.startswith(("ERROR", "DITOLAK"))})
             session.messages.append({"role": "tool", "tool_call_id": call_id,
