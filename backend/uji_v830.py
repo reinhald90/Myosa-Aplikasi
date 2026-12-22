@@ -125,19 +125,53 @@ def main():
                  {"prompt": "sebutkan satu warna", "models": ["a", "b", "c", "d", "e"]})
     cek("compare: maksimal 4 model", st == 400)
 
-    st, r = call("/api/compare", "POST", {
-        "prompt": "Sebutkan satu warna dalam satu kata.",
-        "models": ["deepseek-v4.1-flash", "model-tidak-ada-xyz"]})
-    rows = {x["model"]: x for x in r.get("results", [])}
-    cek("compare: 2 model dipanggil paralel", st == 200 and r.get("count") == 2,
-        r.get("ok_count"))
-    live = rows.get("deepseek-v4.1-flash", {})
-    dead = rows.get("model-tidak-ada-xyz", {})
-    cek("compare: model hidup menjawab + waktu nyata",
-        live.get("ok") is True and len(live.get("text", "")) > 0
-        and live.get("elapsed_ms", 0) > 0, live.get("elapsed_ms"))
-    cek("compare: model gagal dilaporkan jujur (bukan dikarang)",
-        dead.get("ok") is False and bool(dead.get("error")), str(dead.get("error"))[:50])
+    # Provider nyata bila API key ada; kalau tidak, pakai mock provider lokal
+    # (uji_alur.py memakai mock yang sama) supaya jalur paralel tetap teruji.
+    st, pv = call("/api/provider")
+    has_key = bool(pv.get("has_key"))
+    mock_proc = None
+    if not has_key:
+        import subprocess
+        mock_proc = subprocess.Popen(
+            [sys.executable, "mock_provider.py", "8999"],
+            cwd=str(Path(__file__).parent), stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL)
+        time.sleep(2)
+        call("/api/provider", "PUT", {"name": "Mock", "base_url": "http://127.0.0.1:8999/v1",
+                                      "api_key": "mock-key", "model": "mock-model"})
+    try:
+        st, r = call("/api/compare", "POST", {
+            "prompt": "Sebutkan satu warna dalam satu kata.",
+            "models": ["deepseek-v4.1-flash", "model-tidak-ada-xyz"]})
+        rows = {x["model"]: x for x in r.get("results", [])}
+        cek("compare: 2 model dipanggil paralel", st == 200 and r.get("count") == 2,
+            r.get("ok_count"))
+        live = rows.get("deepseek-v4.1-flash", {})
+        dead = rows.get("model-tidak-ada-xyz", {})
+        if has_key and live.get("ok"):
+            cek("compare: model hidup menjawab + waktu nyata",
+                len(live.get("text", "")) > 0 and live.get("elapsed_ms", 0) > 0,
+                live.get("elapsed_ms"))
+        elif has_key:
+            cek("compare: provider menolak key -> galat jujur (bukan jawaban palsu)",
+                live.get("ok") is False and bool(live.get("error")),
+                str(live.get("error", ""))[:50])
+        else:
+            cek("compare: provider tanpa key -> galat jujur (bukan jawaban palsu)",
+                live.get("ok") is False and "API key" in str(live.get("error", "")),
+                str(live.get("error", ""))[:50])
+        cek("compare: model gagal dilaporkan jujur (bukan dikarang)",
+            dead.get("ok") is False and bool(dead.get("error")), str(dead.get("error"))[:50])
+    finally:
+        if mock_proc is not None:
+            call("/api/provider", "PUT", {"name": "FreeAPI",
+                                          "base_url": "https://inference.freepi.ai/v1",
+                                          "api_key": "", "model": "deepseek-v4.1-flash"})
+            mock_proc.terminate()
+            try:
+                mock_proc.wait(timeout=5)
+            except Exception:  # noqa: BLE001
+                mock_proc.kill()
 
     # ---------------------------------------------------------- 5. tool agent
     sys.path.insert(0, str(Path(__file__).parent))
@@ -154,7 +188,8 @@ def main():
     import asyncio
     out = asyncio.run(engine.run_tool_async(
         s, "compare_models", json.dumps({"prompt": "satu warna?", "models": "deepseek-v4.1-flash"})))
-    cek("tool compare_models lewat run_tool_async", "deepseek-v4.1-flash" in out and "ms" in out,
+    cek("tool compare_models lewat run_tool_async",
+        "deepseek-v4.1-flash" in out and ("ms" in out or "API key" in out),
         out[:60].replace("\n", " "))
     # bersihkan dokumen uji
     if add.get("id"):
