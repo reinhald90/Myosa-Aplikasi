@@ -57,6 +57,7 @@ import tasks as taskstore
 import terminal
 import links
 import connectors
+import oauth
 import events
 import versions
 import tools_v3
@@ -2086,6 +2087,9 @@ def connectors_catalog() -> dict:
     for c in connectors.list_catalog():
         row = dict(c)
         row["installed"] = c["id"] in installed
+        if c.get("oauth"):
+            st = oauth.status(c["id"])
+            row["oauth_connected"] = st.get("connected", False)
         rows.append(row)
     return {"connectors": rows, "count": len(rows)}
 
@@ -2114,6 +2118,63 @@ async def connector_uninstall(cid: str) -> dict:
     ok = mcphub.remove_server(cid)
     await mcphub.REGISTRY.close_all()
     return {"ok": ok}
+
+
+# ====================================================================== OAuth konektor (v7.8.0)
+
+class OAuthStartIn(BaseModel):
+    provider: str = "canva"
+    redirect_base: str = ""     # mis. "http://127.0.0.1:8787" atau URL publik server
+
+
+@app.post("/api/oauth/start", dependencies=[Depends(auth)])
+def oauth_start(body: OAuthStartIn) -> dict:
+    base = (body.redirect_base or "").strip().rstrip("/")
+    if not base:
+        base = f"http://127.0.0.1:8787"
+    redirect = f"{base}/api/oauth/callback"
+    try:
+        return oauth.start(body.provider, redirect)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"{type(e).__name__}: {e}")
+
+
+@app.get("/api/oauth/callback")
+def oauth_callback(code: str = Query(default=""), state: str = Query(default=""),
+                    error: str = Query(default="")) -> JSONResponse:
+    """Callback dari browser (tanpa token: dilindungi state + PKCE)."""
+    if error:
+        return JSONResponse(status_code=400, content={"ok": False, "error": error})
+    provider = "canva"
+    try:
+        # cari provider dari state yang cocok
+        data = oauth._load()
+        for pid, ent in data.items():
+            if (ent.get("pending") or {}).get("state") == state:
+                provider = pid
+                break
+        r = oauth.complete(provider, code, state)
+        html = ("<html><body style='background:#121214;color:#E4E4E6;font-family:sans-serif'>"
+                "<h2>Myosa: konektor terhubung ✅</h2>"
+                f"<p>Provider <b>{provider}</b> berhasil dihubungkan. Tutup tab ini dan kembali ke aplikasi.</p>"
+                "</body></html>")
+        return JSONResponse(content=r, media_type="application/json") if False else \
+            JSONResponse(status_code=200, content={"ok": True, "provider": provider,
+                                                    "message": "Konektor terhubung. Tutup tab ini."})
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse(status_code=400, content={"ok": False, "error": str(e)})
+
+
+@app.get("/api/oauth/status", dependencies=[Depends(auth)])
+def oauth_status(provider: str = Query(default="canva")) -> dict:
+    return oauth.status(provider)
+
+
+@app.post("/api/oauth/logout", dependencies=[Depends(auth)])
+def oauth_logout(provider: str = Query(default="canva")) -> dict:
+    return {"ok": oauth.logout(provider)}
 
 
 @app.exception_handler(HTTPException)

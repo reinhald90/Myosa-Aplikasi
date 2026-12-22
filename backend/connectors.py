@@ -46,6 +46,7 @@ CATALOG: list[dict] = [
                     "di server lalu setujui di browser. Tanpa itu tool gagal.",
         "docs": "https://github.com/AmoureuxID/canva-mcp",
         "tags": ["desain", "oauth"],
+        "oauth": True,
     },
     {
         "id": "filesystem",

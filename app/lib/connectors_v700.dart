@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'package:url_launcher/url_launcher.dart';
+
 import 'api.dart';
 import 'theme.dart';
 
@@ -47,6 +49,9 @@ class _ConnectorsScreenState extends State<ConnectorsScreen> {
     }
   }
 
+  /// Pasang konektor. Untuk konektor OAuth (canva): setelah terpasang,
+  /// langsung buka browser ke halaman izin provider — begitu disetujui,
+  /// callback masuk ke backend dan status jadi "Terhubung".
   Future<void> _pasang(Map<String, dynamic> c) async {
     if (_busy) return;
     setState(() {
@@ -63,10 +68,41 @@ class _ConnectorsScreenState extends State<ConnectorsScreen> {
             : 'Gagal: ${r['error'] ?? '-'}';
       });
       await _muat();
+      final oauth = c['oauth'] == true;
+      if (oauth && r['ok'] == true) {
+        await _loginOauth(c);
+      }
     } catch (e) {
       if (mounted) setState(() => _status = 'Gagal: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Mulai OAuth lalu buka browser: "langsung pergi ke web dan konek".
+  Future<void> _loginOauth(Map<String, dynamic> c) async {
+    try {
+      final r = await Api.instance.post('/api/oauth/start', {
+        'provider': c['id'],
+        'redirect_base': Api.instance.cfg.httpBase,
+      });
+      final url = (r['authorize_url'] ?? '').toString();
+      if (url.isEmpty) {
+        setState(() => _status = 'Gagal: authorize_url kosong');
+        return;
+      }
+      final uri = Uri.tryParse(url);
+      if (uri == null) {
+        setState(() => _status = 'URL OAuth tidak valid');
+        return;
+      }
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!mounted) return;
+      setState(() => _status = ok
+          ? 'Browser dibuka. Setujui izin ${c['name']} lalu kembali ke aplikasi.'
+          : 'Tidak bisa membuka browser. URL: $url');
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Gagal mulai OAuth: $e');
     }
   }
 
@@ -207,13 +243,28 @@ class _ConnectorsScreenState extends State<ConnectorsScreen> {
                               ),
                             ],
                             if (c['installed'] == true)
-                              const Padding(
-                                padding: EdgeInsets.only(top: 6),
-                                child: Text('TERPASANG',
-                                    style: TextStyle(
-                                        fontSize: 9.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: Ag.sage)),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Row(children: [
+                                  Text(c['oauth'] == true && c['oauth_connected'] != true
+                                          ? 'TERPASANG · BELUM TERHUBUNG'
+                                          : 'TERPASANG',
+                                      style: TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: c['oauth'] == true && c['oauth_connected'] != true
+                                              ? Ag.clay
+                                              : Ag.sage)),
+                                  const Spacer(),
+                                  if (c['oauth'] == true)
+                                    TextButton(
+                                      key: ValueKey('oauth-login-${c['id']}'),
+                                      onPressed: _busy ? null : () => _loginOauth(c),
+                                      child: const Text('Login',
+                                          style: TextStyle(
+                                              fontSize: 11.5, color: Ag.violet)),
+                                    ),
+                                ]),
                               ),
                           ],
                         ),
