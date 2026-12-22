@@ -1,7 +1,7 @@
 name: myosa_app
 description: "Myosa Agent — klien Android untuk backend Myosa (Dart/Flutter)."
 publish_to: 'none'
-version: 7.9.0+36
+version: 7.9.1+37
 
 environment:
   sdk: ^3.5.4

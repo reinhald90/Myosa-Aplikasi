@@ -104,6 +104,7 @@ def status(provider: str = "canva") -> dict:
         "expires_in": max(0, int(tok.get("expires_at", 0) - time.time())),
         "has_refresh": bool(tok.get("refresh_token")),
         "scope": tok.get("scope", ""),
+        "last_error": d.get("last_error", ""),
     }
 
 
@@ -203,13 +204,24 @@ def complete(provider: str, code: str, state: str) -> dict:
     if time.time() - float(pend.get("ts", 0)) > TIMEOUT_S:
         raise ValueError("sesi OAuth kedaluwarsa")
     meta = _get(f"{p['issuer']}/.well-known/oauth-authorization-server")
-    tok = _post_form(meta["token_endpoint"], {
-        "grant_type": "authorization_code",
-        "code": code,
-        "client_id": entry.get("client_id", ""),
-        "redirect_uri": pend.get("redirect_uri", ""),
-        "code_verifier": pend.get("verifier", ""),
-    })
+    try:
+        tok = _post_form(meta["token_endpoint"], {
+            "grant_type": "authorization_code",
+            "code": code,
+            "client_id": entry.get("client_id", ""),
+            "redirect_uri": pend.get("redirect_uri", ""),
+            "code_verifier": pend.get("verifier", ""),
+        })
+    except Exception as e:  # noqa: BLE001
+        detail = ""
+        try:
+            detail = e.read().decode("utf-8", "replace")[:400]  # type: ignore[attr-defined]
+        except Exception:
+            detail = str(e)
+        entry["last_error"] = detail
+        data[provider] = entry
+        _save(data)
+        raise RuntimeError(f"token exchange gagal: {detail}") from e
     entry["token"] = {
         "access_token": tok["access_token"],
         "refresh_token": tok.get("refresh_token", ""),

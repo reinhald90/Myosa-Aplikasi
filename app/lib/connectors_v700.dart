@@ -80,6 +80,60 @@ class _ConnectorsScreenState extends State<ConnectorsScreen> {
     }
   }
 
+  /// Fallback: user tempel URL callback yang tertangkap browser
+  /// (mis. http://127.0.0.1:40695/api/oauth/callback?code=...&state=...)
+  /// lalu aplikasi meneruskan code+state ke backend.
+  Future<void> _tempelCallback(Map<String, dynamic> c) async {
+    final ctl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Ag.panel,
+        title: const Text('Tempel URL callback', style: TextStyle(fontSize: 15)),
+        content: TextField(
+          controller: ctl,
+          maxLines: 4,
+          decoration: const InputDecoration(
+              hintText: 'http://127.0.0.1:…/callback?code=…&state=…'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Kirim')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final raw = ctl.text.trim();
+    if (raw.isEmpty) return;
+    try {
+      final uri = Uri.tryParse(raw);
+      final code = uri?.queryParameters['code'] ?? '';
+      final state = uri?.queryParameters['state'] ?? '';
+      if (code.isEmpty || state.isEmpty) {
+        setState(() => _status = 'URL tidak berisi code & state.');
+        return;
+      }
+      setState(() {
+        _busy = true;
+        _status = 'Menukar kode ${c['name']}…';
+      });
+      final done = await Api.instance.post('/api/oauth/complete', {
+        'provider': c['id'],
+        'code': code,
+        'state': state,
+      });
+      if (!mounted) return;
+      setState(() => _status = done['ok'] == true
+          ? '${c['name']} terhubung.'
+          : 'Gagal menukar token: ${done['error'] ?? done['detail'] ?? '-'}');
+      await _muat();
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Gagal: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   /// Mulai OAuth lalu buka browser: "langsung pergi ke web dan konek".
   ///
   /// Canva hanya menerima redirect loopback, jadi aplikasi membuka listener
@@ -288,6 +342,16 @@ class _ConnectorsScreenState extends State<ConnectorsScreen> {
                                               ? Ag.clay
                                               : Ag.sage)),
                                   const Spacer(),
+                                  if (c['oauth'] == true)
+                                    TextButton(
+                                      key: ValueKey('oauth-paste-${c['id']}'),
+                                      onPressed: _busy
+                                          ? null
+                                          : () => _tempelCallback(c),
+                                      child: const Text('Tempel URL',
+                                          style: TextStyle(
+                                              fontSize: 11.5, color: Ag.dim)),
+                                    ),
                                   if (c['oauth'] == true)
                                     TextButton(
                                       key: ValueKey('oauth-login-${c['id']}'),
