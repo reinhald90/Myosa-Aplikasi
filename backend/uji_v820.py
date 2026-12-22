@@ -62,10 +62,13 @@ def main():
         parts.get("sessions", {}).get("bytes") == _du(Path(os.path.expanduser(
             "~/.myosa-app/sessions"))), parts.get("sessions", {}).get("bytes"))
     st, c = call("/api/cache?source=phone")
-    cek("cache: HP tak tersambung -> error jujur (bukan angka palsu)",
+    ph_err = str(c.get("phone", {}).get("error", ""))
+    # Dua kemungkinan nyata: HP tidak tersambung, atau ada kanal WS yang
+    # menolak op karena APK lama -> keduanya harus error jujur, bukan angka.
+    cek("cache: HP error -> pesan jujur (bukan angka palsu)",
         st == 200 and c.get("phone", {}).get("ok") is False
-        and "tersambung" in str(c.get("phone", {}).get("error", "")).lower(),
-        c.get("phone", {}).get("error", "")[:60])
+        and ("tersambung" in ph_err.lower() or "tidak dikenal" in ph_err.lower()),
+        ph_err[:70])
 
     # ---------------------------------------------------------- 3. cache via bridge palsu
     sys.path.insert(0, str(Path(__file__).parent))
