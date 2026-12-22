@@ -56,6 +56,7 @@ import providers
 import tasks as taskstore
 import terminal
 import links
+import connectors
 import events
 import versions
 import tools_v3
@@ -2073,6 +2074,46 @@ def link_info(body: LinkIn) -> dict:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"{type(e).__name__}: {e}")
+
+
+# ====================================================================== Konektor (v7.7.0)
+
+@app.get("/api/connectors", dependencies=[Depends(auth)])
+def connectors_catalog() -> dict:
+    """Katalog konektor siap pasang (ala Claude Connectors)."""
+    installed = {x.get("name") for x in mcphub.list_servers()}
+    rows = []
+    for c in connectors.list_catalog():
+        row = dict(c)
+        row["installed"] = c["id"] in installed
+        rows.append(row)
+    return {"connectors": rows, "count": len(rows)}
+
+
+class ConnectorIn(BaseModel):
+    id: str
+    name: str = ""
+
+
+@app.post("/api/connectors/install", dependencies=[Depends(auth)])
+async def connector_install(body: ConnectorIn) -> dict:
+    try:
+        srv = connectors.to_server(body.id, body.name)
+        # env dengan ${VAULT:...} diisi dari vault (features2.vault_render)
+        env = {k: features2.vault_render(v) for k, v in (srv.get("env") or {}).items()}
+        srv["env"] = env
+        entry = mcphub.add_server(srv)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "server": {k: v for k, v in entry.items() if k != "env"},
+            "note": (connectors.get(body.id) or {}).get("requires", "")}
+
+
+@app.delete("/api/connectors/{cid}", dependencies=[Depends(auth)])
+async def connector_uninstall(cid: str) -> dict:
+    ok = mcphub.remove_server(cid)
+    await mcphub.REGISTRY.close_all()
+    return {"ok": ok}
 
 
 @app.exception_handler(HTTPException)

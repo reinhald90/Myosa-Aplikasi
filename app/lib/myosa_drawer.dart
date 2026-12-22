@@ -26,6 +26,7 @@ enum NavTarget {
   permissions,
   features,
   projects,
+  connectors,
   about,
 }
 
@@ -266,6 +267,8 @@ class _MyosaDrawerState extends State<MyosaDrawer> {
                       trailing: _chip('10', color: Ag.violet)),
                   _item(Icons.folder_special_outlined, 'Projects',
                       NavTarget.projects),
+                  _item(Icons.hub_outlined, 'Konektor',
+                      NavTarget.connectors),
 
                   _divider('Configuration'),
                   _item(Icons.settings_outlined, 'Settings', NavTarget.settings),

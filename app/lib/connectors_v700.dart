@@ -1,0 +1,228 @@
+import 'package:flutter/material.dart';
+
+import 'api.dart';
+import 'theme.dart';
+
+/// Konektor ala Claude: katalog server MCP siap pasang (Blender, Canva, …).
+class ConnectorsScreen extends StatefulWidget {
+  const ConnectorsScreen({super.key});
+
+  @override
+  State<ConnectorsScreen> createState() => _ConnectorsScreenState();
+}
+
+class _ConnectorsScreenState extends State<ConnectorsScreen> {
+  bool _loading = true;
+  String? _err;
+  List<Map<String, dynamic>> _rows = [];
+  bool _busy = false;
+  String _status = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _muat();
+  }
+
+  Future<void> _muat() async {
+    setState(() {
+      _loading = true;
+      _err = null;
+    });
+    try {
+      final d = await Api.instance.get('/api/connectors');
+      if (!mounted) return;
+      setState(() {
+        _rows = (d['connectors'] as List? ?? [])
+            .map((e) => (e as Map).cast<String, dynamic>())
+            .toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _err = '$e';
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _pasang(Map<String, dynamic> c) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _status = 'Memasang ${c['name']}…';
+    });
+    try {
+      final r = await Api.instance
+          .post('/api/connectors/install', {'id': c['id']});
+      if (!mounted) return;
+      setState(() {
+        _status = r['ok'] == true
+            ? '${c['name']} terpasang.'
+            : 'Gagal: ${r['error'] ?? '-'}';
+      });
+      await _muat();
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Gagal: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _lepas(Map<String, dynamic> c) async {
+    try {
+      await Api.instance.delete('/api/connectors/${c['id']}');
+      await _muat();
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Gagal lepas: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+          child: Row(children: [
+            const Icon(Icons.hub_outlined, size: 16, color: Ag.violet),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text('Konektor',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+            ),
+            TextButton.icon(
+              onPressed: _muat,
+              icon: const Icon(Icons.refresh_rounded, size: 15),
+              label: const Text('Muat', style: TextStyle(fontSize: 11.5)),
+              style: TextButton.styleFrom(foregroundColor: Ag.violet),
+            ),
+          ]),
+        ),
+        if (_loading) const LinearProgressIndicator(minHeight: 1.5, color: Ag.violet),
+        if (_err != null)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text('Gagal memuat: $_err',
+                style: const TextStyle(fontSize: 12, color: Ag.danger)),
+          ),
+        if (_status.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+            child: Text(_status,
+                key: const ValueKey('connector-status'),
+                style: const TextStyle(fontSize: 11, color: Ag.dim)),
+          ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+            children: _rows
+                .map((c) => Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Panel(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(children: [
+                              Container(
+                                width: 30,
+                                height: 30,
+                                decoration: BoxDecoration(
+                                  color: Ag.violet.withOpacity(.14),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                      color: Ag.violet.withOpacity(.4)),
+                                ),
+                                child: const Icon(Icons.extension_outlined,
+                                    size: 16, color: Ag.violet),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('${c['name']}',
+                                        style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: Ag.text)),
+                                    Text('${c['transport']} · ${(c['tags'] ?? []).join(', ')}',
+                                        style: const TextStyle(
+                                            fontSize: 10,
+                                            fontFamily: Ag.mono,
+                                            color: Ag.dimmer)),
+                                  ],
+                                ),
+                              ),
+                              if (c['installed'] == true)
+                                TextButton(
+                                  onPressed: _busy ? null : () => _lepas(c),
+                                  child: const Text('Lepas',
+                                      style: TextStyle(
+                                          fontSize: 11.5, color: Ag.danger)),
+                                )
+                              else
+                                FilledButton(
+                                  key: ValueKey('install-${c['id']}'),
+                                  onPressed: _busy ? null : () => _pasang(c),
+                                  style: FilledButton.styleFrom(
+                                      backgroundColor: Ag.violet,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 14, vertical: 6)),
+                                  child: const Text('Pasang',
+                                      style: TextStyle(fontSize: 11.5)),
+                                ),
+                            ]),
+                            const SizedBox(height: 8),
+                            Text('${c['desc']}',
+                                style: const TextStyle(
+                                    fontSize: 11.5, color: Ag.dim, height: 1.4)),
+                            if ((c['requires'] ?? '').toString().isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: Ag.clay.withOpacity(.12),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                      color: Ag.clay.withOpacity(.4)),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Icon(Icons.info_outline,
+                                        size: 13, color: Ag.clay),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text('${c['requires']}',
+                                          style: const TextStyle(
+                                              fontSize: 10.5,
+                                              color: Ag.dim,
+                                              height: 1.4)),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            if (c['installed'] == true)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 6),
+                                child: Text('TERPASANG',
+                                    style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Ag.sage)),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ))
+                .toList(),
+          ),
+        ),
+      ],
+    );
+  }
+}

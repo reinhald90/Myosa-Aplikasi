@@ -15,6 +15,7 @@ import 'failover.dart';
 import 'files_screen.dart';
 import 'features_v300.dart';
 import 'projects_v400.dart';
+import 'connectors_v700.dart';
 import 'history_models.dart';
 import 'models.dart';
 import 'myosa_drawer.dart';
@@ -354,6 +355,7 @@ class _RootShellState extends State<RootShell> {
       NavTarget.provider => ProviderScreen(onModelChanged: () => setState(() {})),
       NavTarget.features => FeaturesScreen(sessionId: _sid),
       NavTarget.projects => ProjectsScreen(onOpenSession: (id) => _openSession(id)),
+      NavTarget.connectors => const ConnectorsScreen(),
       NavTarget.secondary => const SecondaryScreen(),
       NavTarget.settings => const SettingsScreen(),
       NavTarget.about => const AboutScreen(),
