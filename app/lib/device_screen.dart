@@ -135,7 +135,15 @@ class _DeviceScreenState extends State<DeviceScreen> {
     if (!mounted) return;
     setState(() {
       _bridge = br.ok ? br.data : {};
-      _bridgeError = br.ok ? '' : (br.error ?? 'jembatan native tidak menjawab');
+      if (br.ok) {
+        _bridgeError = '';
+      } else {
+        // Sertakan op yang gagal + petunjuk, bukan pesan umum (v7.2.1).
+        final raw = br.error ?? 'tidak ada jawaban';
+        _bridgeError = 'Kesehatan jembatan gagal (op=bridge_health): $raw\n'
+            'Periksa: APK terbaru terpasang, aplikasi dibuka ulang, '
+            'dan panel ini diambil dari layar HP (bukan web).';
+      }
       _loading = false;
       _loaded = info.ok && info.data.isNotEmpty;
       if (!info.ok) _infoError = info.error ?? 'data perangkat tidak terbaca';

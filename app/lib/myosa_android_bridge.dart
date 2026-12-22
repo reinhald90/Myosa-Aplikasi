@@ -83,7 +83,8 @@ class MyosaAndroidBridge {
       // Bedakan "bukan Android" vs "jembatan belum terdaftar" (v7.0.0).
       final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
       return NativeResult.failure(isAndroid
-          ? 'jembatan native belum terdaftar di Android (method channel myosa/native)'
+          ? 'method native tidak ditemukan (op=$op, channel=myosa/native, method=native) — '
+              'pastikan APK terbaru terpasang dan aplikasi dibuka ulang'
           : 'jembatan native tidak tersedia (bukan Android)');
     } catch (e) {
       return NativeResult.failure('$e');

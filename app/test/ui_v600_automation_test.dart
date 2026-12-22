@@ -11,9 +11,9 @@ Widget _wrap(Widget child) => MaterialApp(
 
 void main() {
   group('v6.0.0 automasi aplikasi Android', () {
-    test('versi aplikasi 7.2.0 build 28', () {
-      expect(AppVersion.name, '7.2.0');
-      expect(AppVersion.build, 28);
+    test('versi aplikasi 7.2.1 build 29', () {
+      expect(AppVersion.name, '7.2.1');
+      expect(AppVersion.build, 29);
     });
 
     test('kartu progres dari bubble app: langkah nyata, bukan karangan', () {
