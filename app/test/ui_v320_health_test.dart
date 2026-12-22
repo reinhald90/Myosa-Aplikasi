@@ -11,9 +11,9 @@ Widget _wrap(Widget child) => MaterialApp(
 
 void main() {
   group('v3.2.0 cek model hidup/mati', () {
-    test('versi aplikasi 8.0.0 build 38', () {
-      expect(AppVersion.name, '8.0.0');
-      expect(AppVersion.build, 38);
+    test('versi aplikasi 8.1.0 build 39', () {
+      expect(AppVersion.name, '8.1.0');
+      expect(AppVersion.build, 39);
     });
 
     test('perintah /health ada di daftar slash', () {

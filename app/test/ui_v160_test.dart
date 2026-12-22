@@ -34,7 +34,7 @@ void main() {
       )));
       await t.pump(const Duration(milliseconds: 50));
 
-      expect(find.text('⏺'), findsOneWidget);
+      expect(find.byKey(const ValueKey('myosa-tool-bullet')), findsOneWidget);
       expect(find.textContaining('bash', findRichText: true), findsWidgets);
       expect(find.byType(CommandCard), findsOneWidget);
       expect(TestWidgetsFlutterBinding.instance.takeException(), isNull);
@@ -66,7 +66,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 50));
       expect(find.textContaining('HALO-KELUARAN'), findsNothing);
 
-      await t.tap(find.text('⏺'));
+      await t.tap(find.byKey(const ValueKey('myosa-tool-bullet')));
       await t.pump(const Duration(milliseconds: 400));
       expect(find.textContaining('HALO-KELUARAN'), findsWidgets);
       expect(TestWidgetsFlutterBinding.instance.takeException(), isNull);

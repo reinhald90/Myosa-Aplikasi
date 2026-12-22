@@ -57,7 +57,7 @@ class NativeChatRenderer extends StatelessWidget {
     }
   }
 
-  /// Tool: satu baris ringkas `⏺ tool(args) · status`, bisa diketuk untuk
+  /// Tool: satu baris ringkas `[logo] tool(args) · status`, bisa diketuk untuk
   /// membuka keluaran (memakai CommandCard yang sudah ada, ringkas).
   Widget _nativeTool(BuildContext context) {
     if (bubble.tool == 'app') {

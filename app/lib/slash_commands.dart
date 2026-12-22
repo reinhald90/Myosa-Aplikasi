@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'command_bullet_v810.dart';
 import 'theme.dart';
 
 /// Satu perintah garis miring (slash command) gaya Claude/ChatGPT/Codex CLI.
@@ -308,7 +309,7 @@ class SlashResultCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(children: [
-            Text('⏺', style: TextStyle(fontSize: 12, color: tone)),
+            MyosaToolBullet(pending: false, tone: tone, size: 13),
             const SizedBox(width: 7),
             Text(result.title,
                 style: TextStyle(
@@ -323,21 +324,16 @@ class SlashResultCard extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('⎿',
-                      style: TextStyle(
-                          fontFamily: Ag.mono,
-                          fontSize: 12,
-                          height: 1.45,
-                          color: Ag.dimmer)),
-                  const SizedBox(width: 6),
                   Expanded(
-                    child: SelectableText(
+                    child: MyosaOutputGutter(
+                      child: SelectableText(
                       result.body,
                       style: const TextStyle(
                           fontFamily: Ag.mono,
                           fontSize: 11.5,
                           height: 1.5,
                           color: Ag.dim),
+                    ),
                     ),
                   ),
                 ],

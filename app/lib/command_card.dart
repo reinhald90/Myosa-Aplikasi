@@ -4,19 +4,20 @@ import 'package:flutter/services.dart';
 import 'design_tokens.dart';
 import 'models.dart';
 import 'theme.dart';
+import 'command_bullet_v810.dart';
 import 'tool_output_view.dart';
 
 /// Kartu perintah bergaya Claude Code.
 ///
 /// Anatomi (meniru tampilan Claude saat menjalankan perintah):
-///   ⏺ Bash(ls -la /root)
-///     ⎿  total 12
+///   [logo] Bash(ls -la /root)
+///     │  total 12
 ///        drwxr-xr-x 2 root root 4096 .
 ///
-/// * `⏺` penanda status (berdenyut saat berjalan, redup saat selesai).
+/// * logo Myosa penanda status (berdenyut saat berjalan, redup saat selesai).
 /// * Nama tool berwarna sesuai status, argumen di dalam kurung dengan
 ///   penyorotan ringan: path cyan, string hijau, angka amber.
-/// * Keluaran memakai garis siku `⎿` dengan indentasi 4 spasi, gaya mono.
+/// * Keluaran memakai garis tipis vertikal (MyosaOutputGutter), gaya mono.
 /// * Diff untuk write_file/edit_file: baris `+` hijau, `-` merah.
 /// * Baris aksi halus (salin / lihat) muncul saat diketuk.
 class CommandCard extends StatefulWidget {
@@ -71,7 +72,7 @@ class _CommandCardState extends State<CommandCard> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _Bullet(pending: b.pending, tone: tone),
+                MyosaToolBullet(pending: b.pending, tone: tone),
                 const SizedBox(width: 7),
                 Expanded(
                   child: RichText(
@@ -119,23 +120,9 @@ class _CommandCardState extends State<CommandCard> {
                   if (diff.isNotEmpty && !hasOut)
                     _DiffBlock(lines: diff)
                   else if (hasOut)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          '⎿',
-                          style: TextStyle(
-                            fontFamily: Ag.mono,
-                            fontSize: 12,
-                            height: 1.45,
-                            color: Ag.dimmer,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: ToolOutputView(text: b.output, ok: b.ok),
-                        ),
-                      ],
+                    MyosaOutputGutter(
+                      color: b.ok ? Ag.line : Ag.danger.withOpacity(.5),
+                      child: ToolOutputView(text: b.output, ok: b.ok),
                     ),
                 ],
               ),
@@ -204,66 +191,6 @@ class _CommandCardState extends State<CommandCard> {
       }
     }
     return spans;
-  }
-}
-
-/// Penanda `⏺` — berdenyut halus saat berjalan.
-class _Bullet extends StatefulWidget {
-  const _Bullet({required this.pending, required this.tone});
-  final bool pending;
-  final Color tone;
-
-  @override
-  State<_Bullet> createState() => _BulletState();
-}
-
-class _BulletState extends State<_Bullet>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 900));
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.pending) _c.repeat(reverse: true);
-  }
-
-  @override
-  void didUpdateWidget(covariant _Bullet old) {
-    super.didUpdateWidget(old);
-    if (widget.pending && !_c.isAnimating) {
-      _c.repeat(reverse: true);
-    } else if (!widget.pending && _c.isAnimating) {
-      _c.stop();
-      _c.value = 0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (_, __) {
-        final op = widget.pending ? 0.45 + _c.value * 0.55 : 1.0;
-        return Opacity(
-          opacity: op,
-          child: Text(
-            '⏺',
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.5,
-              color: widget.tone,
-            ),
-          ),
-        );
-      },
-    );
   }
 }
 
