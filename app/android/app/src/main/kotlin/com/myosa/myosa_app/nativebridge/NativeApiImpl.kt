@@ -2,6 +2,7 @@ package com.myosa.myosa_app.nativebridge
 
 import android.content.Context
 import com.myosa.myosa_app.MyosaAndroidBridge
+import com.myosa.myosa_app.MyosaCacheCleaner
 import com.myosa.myosa_app.pigeon.NativeApi
 import com.myosa.myosa_app.pigeon.NativeCall
 import com.myosa.myosa_app.pigeon.NativeReply
@@ -49,6 +50,10 @@ class NativeApiImpl(private val ctx: Context) : NativeApi {
                 "network" -> b.network(ctx)
                 "permissions" -> b.permissions(ctx)
                 "camera_info" -> b.cameraInfo(ctx)
+                // v8.2.0: cache_stats / cache_clean juga lewat Pigeon supaya
+                // jalur type-safe (bukan cuma MethodChannel) ikut berfungsi.
+                "cache_stats" -> MyosaCacheCleaner.stats(ctx)
+                "cache_clean" -> MyosaCacheCleaner.clean(ctx, args.optString("which", "all"))
                 else -> org.json.JSONObject().put("ok", false)
                     .put("error", "op belum didukung lewat Pigeon: $op")
             }

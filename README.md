@@ -33,7 +33,7 @@ Distribusi resmi APK Myosa App (Android). Ditenagai backend FastAPI dengan agent
   <img src="screenshots/07-about.png" width="190" alt="About">
   <img src="screenshots/08-phone.png" width="190" alt="Phone">
 
-<sub>Diambil dari build 1.8.1 dengan data server nyata.</sub>
+<sub>Diambil dari build 8.2.0 (25.2 MB) dengan data server nyata.</sub>
 
 </div>
 
@@ -71,7 +71,10 @@ Setiap aksi yang mengubah sistem ditampilkan sebagai permintaan izin. Tidak ada 
 
 | Versi | Build | Sorotan | Berkas |
 |---|---|---|---|
-| **1.8.1** | 13 | Kartu perintah gaya Claude Code (`⏺ Tool(args)` + `⎿`) | `myosa-agent-1.8.1.apk` |
+| **8.2.0** | 40 | Cache nyata (`cache_stats`/`cache_clean`), Insight, Template Prompt, Pencarian Global, Snapshot, Browser Web (Chromium) | `myosa-agent-8.2.0.apk` |
+| 8.1.0 | 39 | Penanda tool pakai logo Myosa + garis keluaran tipis | `myosa-agent-8.1.0.apk` |
+| 8.0.0 | 38 | Media lengkap: video/audio/PDF, lampiran 60 MB | `myosa-agent-8.0.0.apk` |
+| 1.8.1 | 13 | Kartu perintah gaya Claude Code (`⏺ Tool(args)` + `⎿`) | `myosa-agent-1.8.1.apk` |
 | **1.5.1** | 9 | Rail navigasi ikon, perbaikan kode inline markdown | `myosa-agent-1.5.1.apk` |
 | 1.4.0 | 8 | Poles UI/UX: token desain, komponen baru, header & composer baru | `myosa-agent-1.4.0.apk` |
 | 1.0.0 | 1 | Lampiran gambar inline ke model | `myosa-agent-multimodal.apk` |
@@ -82,12 +85,12 @@ Setiap rilis menyertakan catatan perubahan, ukuran berkas, dan sidik `sha256`.
 ## Verifikasi unduhan
 
 ```bash
-sha256sum myosa-agent-1.8.1.apk
-# 876d4557572b07386cf2fa2c7b0cce29765b0c8f6118dc32a28c313340abcf44
+sha256sum myosa-agent-8.2.0.apk
+# 72ab7b02d16cc92a4e0a4a1b7057fff10e27112b6871990e3ade28ae5eac3f9f
 ```
 
 ```powershell
-Get-FileHash myosa-agent-1.8.1.apk -Algorithm SHA256
+Get-FileHash myosa-agent-8.2.0.apk -Algorithm SHA256
 ```
 
 ## Persyaratan <a id="persyaratan"></a>
@@ -105,7 +108,7 @@ Android App (Flutter)
    ├── WS  /ws/phone   → device channel (native + Termux:API)
    └── REST /api/*     → files, settings, history, doctor, team
             ↓
-FastAPI Backend 2.0.0 (uvloop + httptools + orjson + gzip)
+FastAPI Backend 3.1.0 (uvloop + httptools + orjson + gzip)
             ↓
 Myosa Agent engine → AI provider (OpenAI-compatible)
 ```

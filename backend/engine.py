@@ -219,6 +219,25 @@ TOOLS = [
     _schema("web_fetch",
             "Baca isi sebuah halaman web (http/https) sebagai teks bersih.",
             {"url": ("string", "alamat http/https")}, ["url"]),
+    _schema("cache_stats",
+            "Lihat ukuran cache aplikasi Myosa di HP (cache_stats native) dan cache "
+            "server. source: phone|server|both (default phone).",
+            {"source": ("string", "phone|server|both")}, []),
+    _schema("cache_clean",
+            "Bersihkan cache aplikasi Myosa (cache_clean native). which: all|cache|"
+            "external_cache|attachments|diambil|home_tmp (HP) atau export|backups (server).",
+            {"which": ("string", "bagian yang dibersihkan, default all"),
+             "source": ("string", "phone|server|both, default phone")}, []),
+    _schema("web_browse",
+            "Buka web dengan browser sungguhan (Chromium): cari (query) atau buka satu "
+            "URL (url) yang butuh render JavaScript. Untuk mencari pakai web_search.",
+            {"query": ("string", "kata kunci pencarian"),
+             "url": ("string", "URL halaman yang dibuka")}, []),
+    _schema("snapshot",
+            "Snapshot data aplikasi Myosa (~/.myosa-app): action list|create|restore|delete.",
+            {"action": ("string", "list|create|restore|delete"),
+             "name": ("string", "nama snapshot untuk restore/delete"),
+             "note": ("string", "catatan untuk create")}, ["action"]),
     _schema("spawn_agents",
             "Jalankan 1-4 sub-agen PARALEL yang hanya membaca, lalu kembalikan ringkasan tiap agen.",
             {"tasks": ("string", "daftar tugas, satu per baris (maks 4)")}, ["tasks"]),
@@ -404,7 +423,7 @@ EXTRA_READ = {
     "note_list", "doctor", "shell", "ssh", "scp",
 }
 READ_ONLY_TOOLS |= EXTRA_READ
-READ_ONLY_TOOLS |= {"web_search", "web_fetch", "link_info"}
+READ_ONLY_TOOLS |= {"web_search", "web_fetch", "link_info", "web_browse", "cache_stats"}
 try:
     import tools_v3 as _tv3
     READ_ONLY_TOOLS |= {n for n, v in _tv3.TOOLS_V3.items() if v.get("risk") == "low"}
@@ -795,6 +814,87 @@ DISPATCH.update({
     "doctor": _t_doctor,
 })
 
+def _t_cache_stats(s: Session, a: dict) -> str:
+    import v820
+    source = str(a.get("source") or "phone").lower()
+    out = {"server": v820.server_cache_stats()}
+    if source in ("phone", "both"):
+        try:
+            from device import BRIDGE
+            import asyncio
+            out["phone"] = asyncio.run(v820.cache_stats_phone(BRIDGE))
+        except RuntimeError:
+            return "ERROR: cache_stats async harus dipanggil lewat run_tool_async"
+    return cut(json.dumps(out, ensure_ascii=False, indent=1))
+
+
+def _t_cache_clean(s: Session, a: dict) -> str:
+    import v820
+    which = str(a.get("which") or "all")
+    source = str(a.get("source") or "phone").lower()
+    out: dict = {}
+    if source in ("phone", "both"):
+        try:
+            from device import BRIDGE
+            import asyncio
+            out["phone"] = asyncio.run(v820.cache_clean_phone(BRIDGE, which))
+        except RuntimeError:
+            return "ERROR: cache_clean async harus dipanggil lewat run_tool_async"
+    if source in ("server", "both"):
+        out["server"] = v820.cache_clean_server(which if which in ("all", "export", "backups") else "all")
+    return cut(json.dumps(out, ensure_ascii=False, indent=1))
+
+
+def _t_web_browse(s: Session, a: dict) -> str:
+    import browser as webbrowser
+    url = str(a.get("url") or "").strip()
+    query = str(a.get("query") or "").strip()
+    try:
+        if url:
+            r = webbrowser.open_page(url)
+            return cut(f"judul: {r.get('title')}\nurl: {r.get('url')}\n"
+                       f"status: {r.get('status')} · {r.get('words')} kata\n\n"
+                       f"{r.get('text')}")
+        if not query:
+            return "ERROR: isi 'query' atau 'url'"
+        d = webbrowser.search(query, n=int(a.get("n") or 4), fetch_top=2)
+    except Exception as e:  # noqa: BLE001
+        return f"ERROR: {type(e).__name__}: {e}"
+    if not d.get("results"):
+        return f"(browser tidak menemukan hasil untuk '{query}')"
+    lines = [f"mesin: {d.get('engine')} · {d.get('elapsed')}s"]
+    for r in d["results"]:
+        lines.append(f"[{r['index']}] {r['title']}\n{r['url']}\n"
+                     f"{r.get('snippet') or ''}\n{(r.get('content') or '')[:1500]}".strip())
+    return cut("\n\n".join(lines))
+
+
+def _t_snapshot(s: Session, a: dict) -> str:
+    import v820
+    action = str(a.get("action") or "list").lower()
+    if action == "list":
+        return cut(json.dumps(v820.snapshot_list(), ensure_ascii=False, indent=1))
+    if action == "create":
+        return cut(json.dumps(v820.snapshot_create(note=str(a.get("note") or "")),
+                              ensure_ascii=False, indent=1))
+    name = str(a.get("name") or "").strip()
+    if not name:
+        return "ERROR: nama snapshot wajib untuk restore/delete"
+    if action == "restore":
+        return cut(json.dumps(v820.snapshot_restore(name), ensure_ascii=False))
+    if action == "delete":
+        return cut(json.dumps(v820.snapshot_delete(name), ensure_ascii=False))
+    return "ERROR: action harus list|create|restore|delete"
+
+
+DISPATCH.update({
+    "cache_stats": _t_cache_stats,
+    "cache_clean": _t_cache_clean,
+    "web_browse": _t_web_browse,
+    "snapshot": _t_snapshot,
+})
+
+
 # Diisi main.py saat start (dipakai tool doctor).
 CFG_FOR_DOCTOR: dict = {}
 
@@ -1023,7 +1123,7 @@ class Approvals:
 
 # Aksi V3 yang butuh coroutine (device.*, apps.*, automation.*, media.*, app, terminal)
 _ASYNC_PREFIXES = ("device.", "apps.", "automation.", "media.")
-_ASYNC_TOOLS = {"app", "terminal"}
+_ASYNC_TOOLS = {"app", "terminal", "cache_stats", "cache_clean"}
 
 
 async def run_tool_async(session: "Session", name: str, raw_args: str) -> str:
@@ -1073,6 +1173,27 @@ async def run_tool_async(session: "Session", name: str, raw_args: str) -> str:
                     "lalu tekan 'Sambungkan HP'.")
         args = {k: v for k, v in a.items() if k != "action" and v is not None}
         return str(await BRIDGE.run("native:" + op, args))
+
+    if name in ("cache_stats", "cache_clean"):
+        import v820
+        from device import BRIDGE
+        try:
+            a = json.loads(raw_args or "{}")
+        except Exception:
+            a = {}
+        which = str(a.get("which") or "all")
+        source = str(a.get("source") or "phone").lower()
+        out: dict = {}
+        if source in ("phone", "both"):
+            out["phone"] = (await v820.cache_stats_phone(BRIDGE) if name == "cache_stats"
+                            else await v820.cache_clean_phone(BRIDGE, which))
+        if name == "cache_stats" or source in ("server", "both"):
+            if name == "cache_clean" and source in ("server", "both"):
+                out["server"] = v820.cache_clean_server(
+                    which if which in ("all", "export", "backups") else "all")
+            elif name == "cache_stats":
+                out["server"] = v820.server_cache_stats()
+        return cut(json.dumps(out, ensure_ascii=False, indent=1))
 
     if name in _ASYNC_TOOLS or name.startswith(_ASYNC_PREFIXES):
         import tools_v3

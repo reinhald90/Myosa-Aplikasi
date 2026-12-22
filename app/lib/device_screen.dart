@@ -141,8 +141,9 @@ class _DeviceScreenState extends State<DeviceScreen> {
     if (!mounted) return;
     setState(() {
       _cacheInfo = cs.ok
-          ? 'cache ${cs.data['total_bytes'] ?? 0} byte'
-          : '';
+          ? 'cache ${cs.data['total_bytes'] ?? 0} byte · '
+              '${cs.data['total_files'] ?? 0} berkas'
+          : 'gagal cek cache: ${cs.error ?? '-'}';
       _bgRunning = bg.ok && bg.data['running'] == true;
       _bgInfo = bg.ok ? 'berjalan ${bg.data['uptime_s'] ?? 0}s · ${bg.data['history_count'] ?? 0} catatan' : '';
       _bridge = br.ok ? br.data : {};
@@ -180,7 +181,14 @@ class _DeviceScreenState extends State<DeviceScreen> {
     setState(() {
       _cacheInfo = r.ok
           ? 'cache ${r.data['total_bytes'] ?? 0} byte · '
-              '${(r.data['parts'] as List? ?? []).map((e) => '${(e as Map)['name']}=${e['bytes']}').join(' · ')}'
+              '${r.data['total_files'] ?? 0} berkas · '
+              '${(r.data['parts'] as List? ?? []).map((e) {
+                final m = e as Map;
+                final note = (m['note'] ?? '').toString();
+                return note.isEmpty
+                    ? '${m['name']}=${m['bytes']}'
+                    : '${m['name']}=${m['bytes']} ($note)';
+              }).join(' · ')}'
           : 'gagal cek cache: ${r.error ?? '-'}';
     });
   }

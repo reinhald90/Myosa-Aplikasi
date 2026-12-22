@@ -41,7 +41,7 @@ def call(path, method="GET", body=None):
 def main():
     # ---- info versi
     st, info = call("/api/info")
-    cek("versi backend 3.0.0", info.get("version") == "3.0.0", info.get("version"))
+    cek("versi backend >= 3.0.0", info.get("version", "").startswith("3."), info.get("version"))
 
     # ---- 1. provider presets
     st, pr = call("/api/provider/presets")

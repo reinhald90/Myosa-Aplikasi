@@ -1,5 +1,45 @@
 # Changelog — Myosa
 
+## Myosa Backend V3.1.0 + Android v8.2.0 (2026-12-22) — Cache Nyata & Browser Web
+
+### Backend
+- `browser.py` — pencarian & baca halaman dengan **Chromium sungguhan** (Playwright):
+  mesin utama Yahoo, cadangan Bing & Marginalia; halaman hasil dibaca setelah
+  JavaScript dirender (`_extract` + tunggu jaringan tenang). Diuji dari VPS ini:
+  DDG 403, Brave 429, Ecosia 403, Yandex captcha, Bing kadang kosong -> Yahoo dipilih.
+- `chatplus.web_search` memakai browser dulu; field `engine` = `browser:yahoo` /
+  `http:duckduckgo` (jujur sumber mana yang dipakai), jatuh ke HTTP bila browser gagal.
+- `v820.py` — fitur baru dengan data nyata:
+  - `/api/cache` & `/api/cache/clean` — `cache_stats`/`cache_clean` HP lewat DeviceBridge
+    + ukuran cache server yang diukur langsung dari disk + riwayat permintaan.
+  - `/api/insight` — agregasi nyata usage.json, sesi, pesan, lampiran, tugas, penyimpanan.
+  - `/api/templates` (CRUD + `/render`) — template prompt di `~/.myosa-app/templates.json`.
+  - `/api/search-all` — cari di sesi, catatan, lampiran, dan file kerja nyata.
+  - `/api/snapshot` — buat/daftar/pulihkan/hapus snapshot data aplikasi (tanpa rahasia).
+  - `/api/webbrowse` + `/api/webbrowse/status` — browser web (cari atau buka URL).
+- Tool agent baru: `cache_stats`, `cache_clean`, `web_browse`, `snapshot`
+  (`cache_*` lewat jalur async bridge, teruji dengan bridge palsu).
+- `versions.py`: backend 3.1.0, app 8.2.0. Uji versi lama dibuat fleksibel (`>= 3.x`).
+
+### Android v8.2.0 (build 40)
+- `MyosaCacheCleaner`: bagian yang tidak ada/tak terbaca diberi alasan nyata
+  (`exists`, `readable`, `note`), `which` benar-benar dihormati, `code_cache` ikut,
+  `total_files` dilaporkan. `cache_stats`/`cache_clean` juga didukung lewat Pigeon
+  (`NativeApiImpl`).
+- Layar baru: **Cache** (HP + server + riwayat), **Insight**, **Template Prompt**,
+  **Pencarian Global**, **Snapshot**, **Browser Web** — terdaftar di drawer,
+  judul layar, dan deep link (`?view=cache|insight|templates|searchall|snapshot|webbrowse`).
+- Panel cache di tab HP menampilkan jumlah berkas dan alasan bagian kosong.
+- `AppVersion` 8.2.0 (40), pubspec 8.2.0+40, codename "Cache Nyata & Browser Web".
+
+### Uji
+- `backend/uji_v820.py` — 30/30 lulus (cache HP/server, insight, template, search-all,
+  snapshot, browser Chromium nyata).
+- Seluruh uji backend lama lulus (v300 40/40, v310 25/25, v320 18/18, v330 7/7,
+  v400 22/22, v810 8/8, attachments 20/20, riwayat 12/12, integrasi 24/24, jembatan 8/8).
+- `flutter analyze` bersih; `flutter test` 151 lulus (termasuk `v820_screens_test.dart`).
+- APK: `myosa-agent-8.2.0.apk` (25,2 MB), sha256 `72ab7b02d16cc92a4e0a4a1b7057fff10e27112b6871990e3ade28ae5eac3f9f`.
+
 ## Myosa Backend V3.0.0 (2026-12-22) + Android v7.0.0
 
 ### Backend

@@ -61,6 +61,7 @@ import oauth
 import events
 import versions
 import tools_v3
+import v820
 from device import BRIDGE
 
 APP_NAME = "Myosa App Backend"
@@ -2192,6 +2193,176 @@ def oauth_status(provider: str = Query(default="canva")) -> dict:
 @app.post("/api/oauth/logout", dependencies=[Depends(auth)])
 def oauth_logout(provider: str = Query(default="canva")) -> dict:
     return {"ok": oauth.logout(provider)}
+
+
+# ====================================================================== v3.1.0
+# cache (HP + server), insight, template prompt, pencarian global, snapshot,
+# browser web sungguhan.
+
+class CacheCleanIn(BaseModel):
+    which: str = "all"          # all | cache | external_cache | attachments | ...
+    source: str = "phone"       # phone | server | both
+
+
+@app.get("/api/cache", dependencies=[Depends(auth)])
+async def cache_stats(source: str = Query(default="phone")) -> dict:
+    """cache_stats NYATA: ukuran cache aplikasi di HP (via bridge) + server."""
+    srv = v820.server_cache_stats()
+    out: dict = {"ok": True, "server": srv, "history": v820.cache_history(10),
+                 "requested": source}
+    if source in ("phone", "both"):
+        ph = await v820.cache_stats_phone(BRIDGE)
+        out["phone"] = ph
+        out["ok"] = bool(ph.get("ok")) or srv.get("ok", False)
+        if not ph.get("ok"):
+            out["phone_error"] = ph.get("error")
+    else:
+        out["phone"] = {"ok": False, "skipped": True,
+                        "error": "source=server: cache HP tidak diminta"}
+    return out
+
+
+@app.post("/api/cache/clean", dependencies=[Depends(auth)])
+async def cache_clean(body: CacheCleanIn) -> dict:
+    """cache_clean NYATA: bersihkan cache HP (bagian dipilih) dan/atau server."""
+    res: dict = {"ok": True, "which": body.which, "source": body.source}
+    if body.source in ("phone", "both"):
+        ph = await v820.cache_clean_phone(BRIDGE, body.which)
+        res["phone"] = ph
+        res["ok"] = res["ok"] and bool(ph.get("ok"))
+        if not ph.get("ok"):
+            res["phone_error"] = ph.get("error")
+    if body.source in ("server", "both"):
+        if body.which in ("all", "export", "backups"):
+            srv = v820.cache_clean_server(body.which)
+        else:
+            srv = {"ok": True, "freed_bytes": 0, "freed_files": 0,
+                   "skipped": True, "result": "bagian ini hanya ada di HP"}
+        res["server"] = srv
+    res["history"] = v820.cache_history(10)
+    return res
+
+
+@app.get("/api/insight", dependencies=[Depends(auth)])
+def insight() -> dict:
+    """Ringkasan nyata: usage.json, sesi, lampiran, tugas, penyimpanan."""
+    return v820.insight()
+
+
+class TemplateIn(BaseModel):
+    id: str | None = None
+    name: str
+    prompt: str
+    category: str = "umum"
+
+
+class TemplateRenderIn(BaseModel):
+    values: dict = Field(default_factory=dict)
+
+
+@app.get("/api/templates", dependencies=[Depends(auth)])
+def templates_list() -> dict:
+    rows = v820.load_templates()
+    return {"ok": True, "count": len(rows), "templates": rows}
+
+
+@app.post("/api/templates", dependencies=[Depends(auth)])
+def templates_save(body: TemplateIn) -> dict:
+    r = v820.save_template(body.model_dump())
+    if not r.get("ok"):
+        raise HTTPException(status_code=400, detail=r.get("error"))
+    return r
+
+
+@app.delete("/api/templates/{tid}", dependencies=[Depends(auth)])
+def templates_delete(tid: str) -> dict:
+    r = v820.delete_template(tid)
+    if not r.get("ok"):
+        raise HTTPException(status_code=404, detail=r.get("error"))
+    return r
+
+
+@app.post("/api/templates/{tid}/render", dependencies=[Depends(auth)])
+def templates_render(tid: str, body: TemplateRenderIn) -> dict:
+    r = v820.render_template(tid, body.values)
+    if not r.get("ok"):
+        raise HTTPException(status_code=404, detail=r.get("error"))
+    return r
+
+
+@app.get("/api/search-all", dependencies=[Depends(auth)])
+def search_all(q: str = Query(..., min_length=1),
+               limit: int = Query(default=20, ge=1, le=50)) -> dict:
+    """Cari di sesi, catatan, lampiran, dan file kerja nyata."""
+    r = v820.search_all(q, limit)
+    if not r.get("ok"):
+        raise HTTPException(status_code=400, detail=r.get("error"))
+    return r
+
+
+class SnapshotIn(BaseModel):
+    note: str = ""
+    include_secrets: bool = False
+    name: str = ""
+
+
+@app.get("/api/snapshot", dependencies=[Depends(auth)])
+def snapshot_list() -> dict:
+    return v820.snapshot_list()
+
+
+@app.post("/api/snapshot", dependencies=[Depends(auth)])
+def snapshot_create(body: SnapshotIn) -> dict:
+    return v820.snapshot_create(note=body.note, include_secrets=body.include_secrets)
+
+
+@app.post("/api/snapshot/restore", dependencies=[Depends(auth)])
+def snapshot_restore(body: SnapshotIn) -> dict:
+    r = v820.snapshot_restore(body.name)
+    if not r.get("ok"):
+        raise HTTPException(status_code=404, detail=r.get("error"))
+    return r
+
+
+@app.delete("/api/snapshot/{name}", dependencies=[Depends(auth)])
+def snapshot_delete(name: str) -> dict:
+    r = v820.snapshot_delete(name)
+    if not r.get("ok"):
+        raise HTTPException(status_code=404, detail=r.get("error"))
+    return r
+
+
+class WebBrowseIn(BaseModel):
+    query: str = ""
+    url: str = ""
+    n: int = 5
+    fetch_top: int = 2
+    engine: str = ""
+
+
+@app.post("/api/webbrowse", dependencies=[Depends(auth)])
+def webbrowse(body: WebBrowseIn) -> dict:
+    """Browser web sungguhan (Chromium/Playwright): cari atau buka satu URL."""
+    import browser as webbrowser
+    try:
+        if body.url.strip():
+            r = webbrowser.open_page(body.url.strip())
+            r["mode"] = "page"
+            return r
+        d = webbrowser.search(body.query, n=body.n, fetch_top=body.fetch_top,
+                              engine=body.engine)
+        d["mode"] = "search"
+        return d
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"{type(e).__name__}: {e}")
+
+
+@app.get("/api/webbrowse/status", dependencies=[Depends(auth)])
+def webbrowse_status() -> dict:
+    import browser as webbrowser
+    return webbrowser.stats()
 
 
 @app.exception_handler(HTTPException)

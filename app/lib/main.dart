@@ -16,6 +16,12 @@ import 'files_screen.dart';
 import 'features_v300.dart';
 import 'projects_v400.dart';
 import 'connectors_v700.dart';
+import 'cache_screen_v820.dart';
+import 'insight_screen_v820.dart';
+import 'templates_screen_v820.dart';
+import 'search_all_screen_v820.dart';
+import 'snapshot_screen_v820.dart';
+import 'webbrowse_screen_v820.dart';
 import 'history_models.dart';
 import 'models.dart';
 import 'myosa_drawer.dart';
@@ -85,6 +91,12 @@ class _RootShellState extends State<RootShell> {
       'terminal': NavTarget.terminal,
       'phone': NavTarget.phone,
       'vps': NavTarget.vps,
+      'cache': NavTarget.cache,
+      'insight': NavTarget.insight,
+      'templates': NavTarget.templates,
+      'searchall': NavTarget.searchAll,
+      'snapshot': NavTarget.snapshot,
+      'webbrowse': NavTarget.webBrowse,
       'server': NavTarget.vps,
       'secondary': NavTarget.secondary,
       'provider': NavTarget.provider,
@@ -299,6 +311,12 @@ class _RootShellState extends State<RootShell> {
         NavTarget.provider => 'Provider & Models',
         NavTarget.settings => 'Settings & Permissions',
         NavTarget.about => 'About Myosa',
+        NavTarget.cache => 'Cache',
+        NavTarget.insight => 'Insight',
+        NavTarget.templates => 'Template Prompt',
+        NavTarget.searchAll => 'Pencarian Global',
+        NavTarget.snapshot => 'Snapshot',
+        NavTarget.webBrowse => 'Browser Web',
         _ => 'Myosa',
       };
 
@@ -356,6 +374,13 @@ class _RootShellState extends State<RootShell> {
       NavTarget.features => FeaturesScreen(sessionId: _sid),
       NavTarget.projects => ProjectsScreen(onOpenSession: (id) => _openSession(id)),
       NavTarget.connectors => const ConnectorsScreen(),
+      NavTarget.cache => const CacheScreen(),
+      NavTarget.insight => const InsightScreen(),
+      NavTarget.templates => const TemplatesScreen(),
+      NavTarget.searchAll =>
+        SearchAllScreen(onOpenSession: (id) => _openSession(id)),
+      NavTarget.snapshot => const SnapshotScreen(),
+      NavTarget.webBrowse => const WebBrowseScreen(),
       NavTarget.secondary => const SecondaryScreen(),
       NavTarget.settings => const SettingsScreen(),
       NavTarget.about => const AboutScreen(),

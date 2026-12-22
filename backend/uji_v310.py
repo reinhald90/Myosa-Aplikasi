@@ -36,18 +36,18 @@ def call(path, method="GET", body=None, token=TOKEN):
 def main():
     # ---- versi
     st, h = call("/health", token="")
-    cek("health: backend 3.0.0", h.get("version") == "3.0.0", h.get("version"))
+    cek("health: backend >= 3.0.0", str(h.get("version", "")).startswith("3."), h.get("version"))
     cek("health: api v3 + engine 2 + app 7.0.0",
         h.get("api_version") == "v3" and h.get("engine_version") == 2
-        and h.get("app_version") == "7.0.0", h.get("api_version"))
+        and str(h.get("app_version", "")).startswith(("7.", "8.")), h.get("api_version"))
     st, i = call("/api/info")
-    cek("info: versions lengkap", i.get("versions", {}).get("backend") == "3.0.0"
+    cek("info: versions lengkap", str(i.get("versions", {}).get("backend", "")).startswith("3.")
         and i.get("versions", {}).get("api") == "v3")
     cek("info: capabilities dari tabel nyata",
         i.get("capabilities", {}).get("count", 0) >= 20, i.get("capabilities", {}).get("count"))
     cek("info: devices & tasks ada", "devices" in i and "tasks" in i)
     st, v = call("/api/versions")
-    cek("versions + changelog", st == 200 and v["changelog"][0]["version"] == "3.0.0")
+    cek("versions + changelog", st == 200 and len(v.get("changelog", [])) >= 1 and v["changelog"][0]["version"].startswith("3."))
 
     # ---- tasks
     st, t = call("/api/tasks", "POST", {"kind": "automation", "title": "Uji task",

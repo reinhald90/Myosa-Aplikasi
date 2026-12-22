@@ -233,11 +233,42 @@ def strip_html(page: str, limit: int = 4000) -> str:
     return page[:limit]
 
 
-def web_search(query: str, n: int = 5, fetch_top: int = 2) -> dict:
-    """Cari di DuckDuckGo HTML lalu (opsional) baca halaman teratas."""
+def _browser_search(query: str, n: int, fetch_top: int, engine: str = "") -> dict | None:
+    """Cari lewat browser sungguhan (browser.py). None bila browser tidak tersedia."""
+    try:
+        import browser as _browser
+    except Exception:  # noqa: BLE001
+        return None
+    if not _browser.available().get("ok"):
+        return None
+    try:
+        d = _browser.search(query, n=n, fetch_top=fetch_top, engine=engine)
+        if d.get("results"):
+            return d
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def web_search(query: str, n: int = 5, fetch_top: int = 2, engine: str = "") -> dict:
+    """Cari di web dengan browser sungguhan (Chromium), jatuh ke HTTP bila gagal.
+
+    v3.1.0: urutan sumber:
+        1. browser.py (Playwright + Chromium) — mesin Yahoo/Bing/Marginalia,
+           hasil dirender dan halaman teratas dibaca dengan browser yang sama.
+        2. HTTP biasa ke DuckDuckGo HTML (cadangan lama).
+    Field `engine` di hasil menyebut sumber yang benar-benar dipakai:
+    "browser:yahoo", "browser:bing", "browser:marginalia", "http:duckduckgo",
+    atau "" bila tidak ada hasil.
+    """
     q = (query or "").strip()
     if not q:
         raise ValueError("kata kunci kosong")
+    d = _browser_search(q, n, fetch_top, engine)
+    if d is not None:
+        d["engine"] = "browser:" + (d.get("engine") or "chromium")
+        d["browser"] = True
+        return d
     try:
         page = _http_get(DDG + "?" + urllib.parse.urlencode({"q": q}))
     except Exception as e:  # noqa: BLE001
@@ -276,7 +307,8 @@ def web_search(query: str, n: int = 5, fetch_top: int = 2) -> dict:
         r["index"] = i + 1
     for i, r in enumerate(results):
         r.setdefault("index", i + 1)
-    return {"query": q, "count": len(results), "results": results}
+    return {"query": q, "count": len(results), "results": results,
+            "engine": "http:duckduckgo" if results else "", "browser": False}
 
 
 def web_context(query: str, n: int = 5, fetch_top: int = 2) -> str:

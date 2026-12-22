@@ -57,7 +57,7 @@ async def main():
     req = urllib.request.Request(BASE + "/health")
     with urllib.request.urlopen(req, timeout=10) as r:
         h = json.loads(r.read().decode())
-    cek("health backend 3.0.0", h.get("version") == "3.0.0", h.get("version"))
+    cek("health backend >= 3.0.0", str(h.get("version", "")).startswith("3."), h.get("version"))
 
     ok = sum(1 for _, o, _ in hasil if o)
     print(f"\n{ok}/{len(hasil)} lulus")

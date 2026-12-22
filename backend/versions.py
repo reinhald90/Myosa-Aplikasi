@@ -13,14 +13,26 @@ Dipakai oleh /health, /api/info, log startup, dan uji.
 """
 from __future__ import annotations
 
-BACKEND_VERSION = "3.0.0"
+BACKEND_VERSION = "3.1.0"
 API_VERSION = "v3"
 ENGINE_VERSION = 2
-APP_VERSION = "7.0.0"
+APP_VERSION = "8.2.0"
 AGENT_VERSION = "7.1.0"
-RELEASE_NAME = "Myosa Backend V3.0.0"
+RELEASE_NAME = "Myosa Backend V3.1.0"
 
 CHANGELOG = [
+    {
+        "version": "3.1.0",
+        "date": "2026-12-22",
+        "title": "Myosa Backend V3.1.0 + Android v8.2.0 — cache nyata, insight, template, snapshot, browser web",
+        "notes": [
+            "browser.py: pencarian web dengan Chromium sungguhan (Playwright) — mesin Yahoo, cadangan Bing & Marginalia; baca halaman hasil render JS",
+            "chatplus.web_search memakai browser dulu (field engine=browser:yahoo), jatuh ke HTTP bila browser gagal",
+            "v820.py: /api/cache (cache_stats & cache_clean HP + server), /api/insight, /api/templates (CRUD + render), /api/search-all, /api/snapshot (buat/pulihkan/hapus)",
+            "MyosaCacheCleaner: bagian kosong diberi alasan nyata, pilihan bagian (which) benar-benar dihormati",
+            "Android v8.2.0: layar Cache, Insight, Template, Pencarian Global, Snapshot, Browser Web; cache_stats lewat Pigeon juga didukung",
+        ],
+    },
     {
         "version": "3.0.0",
         "date": "2026-12-22",
