@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -33,18 +35,32 @@ class VoiceService {
     } catch (_) {}
   }
 
-  /// Baca teks dengan TTS Android.
-  Future<bool> speak(String text) async {
+  /// Baca teks dengan TTS Android. Mengembalikan null = berhasil,
+  /// atau pesan galat yang jelas (dipakai tombol untuk memberi tahu user).
+  Future<String?> speakError(String text) async {
     final clean = _clean(text);
-    if (clean.isEmpty) return false;
+    if (clean.isEmpty) return 'teks kosong';
     try {
       final r = await _ch.invokeMethod<dynamic>('speak', {'text': clean});
-      if (r is String) return r.contains('"ok":true');
-      return r == true;
-    } catch (_) {
-      return false;
+      if (r is String) {
+        if (r.contains('"ok":true')) return null;
+        try {
+          final m = jsonDecode(r);
+          if (m is Map && m['error'] != null) return m['error'].toString();
+        } catch (_) {}
+        return 'TTS gagal: ${r.length > 80 ? r.substring(0, 80) : r}';
+      }
+      if (r == true) return null;
+      return 'TTS tidak tersedia di perangkat ini';
+    } on MissingPluginException {
+      return 'TTS butuh APK Android terbaru (jembatan native belum terdaftar)';
+    } catch (e) {
+      return 'TTS galat: $e';
     }
   }
+
+  /// Baca teks dengan TTS Android (true = berhasil).
+  Future<bool> speak(String text) async => (await speakError(text)) == null;
 
   Future<void> stop() async {
     try {
@@ -93,13 +109,12 @@ class _ReadAloudButtonState extends State<ReadAloudButton> {
       return;
     }
     setState(() => _speaking = true);
-    final ok = await VoiceService.instance.speak(widget.text);
+    final err = await VoiceService.instance.speakError(widget.text);
     if (!mounted) return;
     setState(() => _speaking = false);
-    if (!ok) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('TTS tidak tersedia di perangkat ini'),
-          duration: Duration(seconds: 2)));
+    if (err != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(err), duration: const Duration(seconds: 3)));
     }
   }
 

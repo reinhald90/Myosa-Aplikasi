@@ -1231,8 +1231,13 @@ async def ws_chat(ws: WebSocket, token: str = Query(default=""),
                 if ev.get("type") != "done":
                     return
                 try:
-                    t_in = sum(len(str(m.get("content") or "")) for m in _s.messages) // 4
-                    t_out = int(ev.get("tokens_out") or 0)
+                    tk = ev.get("tokens") or {}
+                    t_in = int(tk.get("in") or 0)
+                    t_out = int(tk.get("out") or 0)
+                    if not (t_in or t_out):
+                        # provider tidak melaporkan usage: perkiraan kasar
+                        t_in = sum(len(str(m.get("content") or "")) for m in _s.messages) // 4
+                        t_out = int(ev.get("tokens_out") or 0)
                     features2.usage_record(_model, t_in, t_out, _s.id)
                     features2.webhook_fire("done", {"session_id": _s.id, "model": _model,
                                                     "steps": ev.get("steps"),

@@ -185,6 +185,12 @@ async def stream_responses(prov: dict, messages: list[dict], system: str,
                         yield {"type": "error", "message": f"Responses API: {str(err)[:300]}"}
                         return
                     elif kind == "response.completed":
+                        resp = ev.get("response") or {}
+                        u = resp.get("usage") or {}
+                        if u:
+                            yield {"type": "usage",
+                                   "in": int(u.get("input_tokens") or 0),
+                                   "out": int(u.get("output_tokens") or 0)}
                         break
     except Exception as e:  # noqa: BLE001
         yield {"type": "error", "message": f"{type(e).__name__}: {e}"}
@@ -418,6 +424,16 @@ async def stream_anthropic(prov: dict, messages: list[dict], system: str,
                             idx = int(ev.get("index") or 0)
                             cur = calls.setdefault(idx, {"id": f"toolu_{idx}", "name": "", "args": ""})
                             cur["args"] += d.get("partial_json") or ""
+                    elif kind == "message_start":
+                        u = (ev.get("message") or {}).get("usage") or {}
+                        if u.get("input_tokens") or u.get("output_tokens"):
+                            yield {"type": "usage", "in": int(u.get("input_tokens") or 0),
+                                   "out": int(u.get("output_tokens") or 0)}
+                    elif kind == "message_delta":
+                        u = ev.get("usage") or {}
+                        if u.get("output_tokens") or u.get("input_tokens"):
+                            yield {"type": "usage", "in": int(u.get("input_tokens") or 0),
+                                   "out": int(u.get("output_tokens") or 0)}
                     elif kind == "message_stop":
                         break
     except Exception as e:  # noqa: BLE001
@@ -458,6 +474,11 @@ async def stream_gemini(prov: dict, messages: list[dict], system: str,
                         ev = json.loads(raw)
                     except Exception:
                         continue
+                    um = ev.get("usageMetadata") or {}
+                    if um:
+                        yield {"type": "usage",
+                               "in": int(um.get("promptTokenCount") or 0),
+                               "out": int(um.get("candidatesTokenCount") or 0)}
                     for cand in ev.get("candidates") or []:
                         for part in (cand.get("content") or {}).get("parts") or []:
                             if part.get("text"):
@@ -489,13 +510,21 @@ async def stream_openai(prov: dict, messages: list[dict], system: str,
     client = AsyncOpenAI(api_key=prov.get("api_key") or "", base_url=base)
     calls: dict[int, dict] = {}
     try:
-        stream = await client.chat.completions.create(
-            model=model,
-            messages=[{"role": "system", "content": system}] + messages,
-            tools=tools or None,
-            stream=True,
-        )
+        kwargs = dict(model=model,
+                      messages=[{"role": "system", "content": system}] + messages,
+                      tools=tools or None, stream=True)
+        try:
+            stream = await client.chat.completions.create(
+                **kwargs, stream_options={"include_usage": True})
+        except Exception:
+            # sebagian provider menolak stream_options -> coba tanpa itu
+            stream = await client.chat.completions.create(**kwargs)
         async for ch in stream:
+            u = getattr(ch, "usage", None)
+            if u is not None:
+                yield {"type": "usage",
+                       "in": int(getattr(u, "prompt_tokens", 0) or 0),
+                       "out": int(getattr(u, "completion_tokens", 0) or 0)}
             if not ch.choices:
                 continue
             d = ch.choices[0].delta

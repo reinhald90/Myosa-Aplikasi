@@ -22,6 +22,11 @@ class ChatController extends ChangeNotifier {
   int steps = 0;
   double elapsed = 0;
 
+  /// Token giliran terakhir (dilaporkan provider lewat event `done`).
+  int tokensIn = 0;
+  int tokensOut = 0;
+  int get tokensTotal => tokensIn + tokensOut;
+
   /// Waktu selesai giliran terakhir (dipakai ringkasan "selesai dalam …").
   DateTime? lastDoneAt;
 
@@ -265,6 +270,19 @@ class ChatController extends ChangeNotifier {
         busy = false;
         steps = (data['steps'] as num?)?.toInt() ?? 0;
         elapsed = (data['elapsed'] as num?)?.toDouble() ?? 0;
+        final tk = (data['tokens'] as Map?)?.cast<String, dynamic>() ?? const {};
+        tokensIn = (tk['in'] as num?)?.toInt() ?? 0;
+        tokensOut = (tk['out'] as num?)?.toInt() ?? 0;
+        // tempelkan token ke bubble tool terakhir (indikator di bawah output)
+        if (tokensIn + tokensOut > 0) {
+          for (final b in bubbles.reversed) {
+            if (b.kind == BubbleKind.tool) {
+              b.tokensIn = tokensIn;
+              b.tokensOut = tokensOut;
+              break;
+            }
+          }
+        }
         lastDoneAt = DateTime.now();
         // Beri tahu pengguna bahwa jawaban siap (notifikasi lokal).
         NotifService.instance.turnDone(steps: steps, elapsed: elapsed);

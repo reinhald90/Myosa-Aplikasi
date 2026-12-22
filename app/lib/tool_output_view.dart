@@ -15,12 +15,19 @@ class ToolOutputView extends StatefulWidget {
     this.ok = true,
     this.maxHeight = 280,
     this.initiallyExpanded = true,
+    this.tokensIn = 0,
+    this.tokensOut = 0,
   });
 
   final String text;
   final bool ok;
   final double maxHeight;
   final bool initiallyExpanded;
+
+  /// Token giliran terakhir (v8.4.0): tampil di baris bawah output,
+  /// dekat tombol Salin/Bagikan. 0 = tidak ditampilkan.
+  final int tokensIn;
+  final int tokensOut;
 
   @override
   State<ToolOutputView> createState() => _ToolOutputViewState();
@@ -31,6 +38,14 @@ class _ToolOutputViewState extends State<ToolOutputView> {
   bool _copied = false;
 
   List<String> get _lines => widget.text.split('\n');
+
+  int get _tokensTotal => widget.tokensIn + widget.tokensOut;
+
+  String _fmt(int n) {
+    if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(2)}M';
+    if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)}k';
+    return '$n';
+  }
 
   Future<void> _copy() async {
     await Clipboard.setData(ClipboardData(text: widget.text));
@@ -127,6 +142,27 @@ class _ToolOutputViewState extends State<ToolOutputView> {
               ],
             ),
           ),
+          // ---- baris token (v8.4.0)
+          if (_tokensTotal > 0)
+            Container(
+              padding: const EdgeInsets.fromLTRB(10, 5, 10, 5),
+              decoration: const BoxDecoration(
+                border: Border(bottom: BorderSide(color: Ag.line)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.toll_outlined, size: 11, color: Ag.dimmer),
+                  const SizedBox(width: 5),
+                  Text(
+                    'token ${_fmt(_tokensTotal)} · masuk ${_fmt(widget.tokensIn)} · '
+                    'keluar ${_fmt(widget.tokensOut)}',
+                    key: const ValueKey('tool-output-tokens'),
+                    style: const TextStyle(
+                        fontFamily: Ag.mono, fontSize: 9.5, color: Ag.dimmer),
+                  ),
+                ],
+              ),
+            ),
           // ---- isi
           ConstrainedBox(
             constraints: BoxConstraints(maxHeight: widget.maxHeight),

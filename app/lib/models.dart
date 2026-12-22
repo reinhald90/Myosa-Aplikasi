@@ -19,6 +19,8 @@ class Bubble {
     this.attachments = const [],
     this.thinking = '',
     this.thinkingSeconds = 0,
+    this.tokensIn = 0,
+    this.tokensOut = 0,
   });
 
   final BubbleKind kind;
@@ -42,6 +44,11 @@ class Bubble {
 
   /// Lama proses berpikir (detik) — diisi controller saat thinking selesai.
   int thinkingSeconds;
+
+  /// Token giliran terakhir (v8.4.0) untuk bubble tool: diisi controller dari
+  /// event `done` supaya indikator token tampil di bawah output.
+  int tokensIn;
+  int tokensOut;
 
   String get argsPreview {
     if (args.isEmpty) return '';

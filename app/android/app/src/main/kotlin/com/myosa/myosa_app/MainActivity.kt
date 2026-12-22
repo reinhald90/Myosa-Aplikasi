@@ -263,6 +263,12 @@ class MainActivity : FlutterActivity() {
             }
 
             "run" -> runAction(call, result)
+            // v8.4.0: share sheet dari channel `myosa/device` (dipakai tombol
+            // Bagikan di output tool dan jawaban). Mengembalikan {ok, error}.
+            "share" -> {
+                val text = call.argument<String>("text") ?: ""
+                result.success(MyosaAppAutomation.shareText(this, text))
+            }
             "speak" -> {
                 val text = call.argument<String>("text") ?: ""
                 MyosaAndroidBridge.speak(this, text) { o -> result.success(o) }

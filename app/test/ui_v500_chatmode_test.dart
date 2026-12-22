@@ -46,9 +46,9 @@ ChatController _percakapan() {
 
 void main() {
   group('v5.0.0 mode tampilan percakapan', () {
-    test('versi aplikasi 8.3.0 build 41', () {
-      expect(AppVersion.name, '8.3.0');
-      expect(AppVersion.build, 41);
+    test('versi aplikasi 8.4.0 build 42', () {
+      expect(AppVersion.name, '8.4.0');
+      expect(AppVersion.build, 42);
     });
 
     test('label & kunci mode', () {

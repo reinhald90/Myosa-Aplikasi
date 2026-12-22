@@ -1344,6 +1344,7 @@ async def _stream_openai(client, model: str, session: Session, emit,
     import providers as _pv
     if prov and _pv.detect_kind(prov) == "responses":
         return await _stream_generic("responses", prov, model, session, emit, tools)
+    usage_box = session.__dict__.setdefault("_usage", {"in": 0, "out": 0})
     text = ""
     think = ""
     calls: dict[int, dict] = {}
@@ -1352,15 +1353,28 @@ async def _stream_openai(client, model: str, session: Session, emit,
         "messages": [{"role": "system", "content": build_system_prompt(session)}] + session.messages,
         "tools": tools,
         "stream": True,
+        "stream_options": {"include_usage": True},
     }
     if session.temperature is not None:
         kwargs["temperature"] = float(session.temperature)
     try:
-        stream = await client.chat.completions.create(**kwargs)
+        try:
+            stream = await client.chat.completions.create(**kwargs)
+        except Exception as e:  # noqa: BLE001
+            # provider yang menolak stream_options -> ulangi tanpa itu
+            if "stream_options" in str(e) or "unrecognized" in str(e).lower():
+                kwargs.pop("stream_options", None)
+                stream = await client.chat.completions.create(**kwargs)
+            else:
+                raise
     except Exception as e:  # noqa: BLE001
         return "", "", [], f"{type(e).__name__}: {e}"
     try:
         async for ch in stream:
+            u = getattr(ch, "usage", None)
+            if u is not None:
+                usage_box["in"] += int(getattr(u, "prompt_tokens", 0) or 0)
+                usage_box["out"] += int(getattr(u, "completion_tokens", 0) or 0)
             if not ch.choices:
                 continue
             d = ch.choices[0].delta
@@ -1393,10 +1407,14 @@ async def _stream_generic(kind: str, prov: dict, model: str, session: Session, e
     think = ""
     calls: list[dict] = []
     err = ""
+    usage_box = session.__dict__.setdefault("_usage", {"in": 0, "out": 0})
     async for ev in providers.stream(prov, session.messages,
                                      build_system_prompt(session), tools, model):
         t = ev.get("type")
-        if t == "delta":
+        if t == "usage":
+            usage_box["in"] += int(ev.get("in") or 0)
+            usage_box["out"] += int(ev.get("out") or 0)
+        elif t == "delta":
             text += ev.get("text") or ""
             await emit({"type": "delta", "text": ev.get("text") or ""})
         elif t == "thinking":
@@ -1461,8 +1479,12 @@ async def run_turn(client, model: str, session: Session,
         session.messages.append(assistant)
 
         if not calls:
+            ub = session.__dict__.get("_usage") or {"in": 0, "out": 0}
             await emit({"type": "done", "steps": step, "elapsed": round(time.time() - t0, 1),
-                        "model": model, "workdir": session.workdir})
+                        "model": model, "workdir": session.workdir,
+                        "tokens": {"in": ub["in"], "out": ub["out"],
+                                   "total": ub["in"] + ub["out"]}})
+            session.__dict__["_usage"] = {"in": 0, "out": 0}
             return
 
         for i, c in enumerate(calls):

@@ -60,6 +60,7 @@ class MyosaAndroidBridge {
   static final MyosaAndroidBridge instance = MyosaAndroidBridge._();
 
   static const _ch = MethodChannel('myosa/native');
+  static const _devCh = MethodChannel('myosa/device');
   static const _networkCh = EventChannel('myosa/native/network');
   static const _sensorCh = EventChannel('myosa/native/sensors');
 
@@ -78,6 +79,36 @@ class MyosaAndroidBridge {
 
   /// v7.3.0: coba lewat Pigeon (type-safe) dulu, lalu jatuh ke MethodChannel lama.
   static final NativeApi _pigeon = NativeApi();
+
+  /// v8.4.0: panggilan ke channel `myosa/device` (bukan `myosa/native`).
+  /// Dipakai share sheet Android (`share`) dan TTS (`speak`).
+  /// Mengembalikan NativeResult yang jujur: ok=true hanya bila platform
+  /// benar-benar membuka dialog / mulai bicara.
+  Future<NativeResult> deviceCall(String method,
+      [Map<String, dynamic> args = const {}]) async {
+    try {
+      // _ch = 'myosa/native' untuk _call(); channel perangkat = 'myosa/device'.
+      final raw = await _devCh.invokeMethod<dynamic>(method, args);
+      if (raw == null) return NativeResult.failure('tidak ada jawaban platform');
+      if (raw is bool) {
+        return raw
+            ? const NativeResult(ok: true, output: 'ok')
+            : NativeResult.failure('platform menolak permintaan');
+      }
+      if (raw is String) return NativeResult.fromJson(raw);
+      if (raw is Map) {
+        return NativeResult.fromJson(jsonEncode(raw));
+      }
+      return NativeResult.failure('jawaban platform tidak dikenal: ${raw.runtimeType}');
+    } on MissingPluginException {
+      final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      return NativeResult.failure(isAndroid
+          ? 'jembatan Android belum terdaftar (method=$method) — pasang APK terbaru lalu buka ulang'
+          : 'jembatan Android tidak tersedia (bukan Android)');
+    } catch (e) {
+      return NativeResult.failure('$e');
+    }
+  }
 
   Future<NativeResult> _call(String op, [Map<String, dynamic> args = const {}]) async {
     // 1) Pigeon (channel dev.flutter.pigeon.myosa_app.NativeApi.call)
@@ -133,7 +164,15 @@ class MyosaAndroidBridge {
   Future<NativeResult> tts(String text) => _call('tts', {'text': text});
   Future<NativeResult> openUrl(String url) => _call('open_url', {'url': url});
   Future<NativeResult> dial(String number) => _call('dial', {'number': number});
-  Future<NativeResult> share(String text) => _call('share', {'text': text});
+  /// Bagikan teks: coba channel `myosa/device` (share sheet), lalu `native:share`.
+  Future<NativeResult> share(String text) async {
+    final a = await deviceCall('share', {'text': text});
+    if (a.ok) return a;
+    final b = await _call('share', {'text': text});
+    if (b.ok) return b;
+    return NativeResult.failure(
+        b.error ?? a.error ?? 'share sheet tidak bisa dibuka');
+  }
 
   // ------------------------------------------------------------ automasi aplikasi (v6.0.0)
 

@@ -76,4 +76,23 @@ void main() {
     expect(errText.style?.color, Ag.danger);
     expect(takeUiException(), isNull);
   });
+
+  testWidgets('ToolOutputView menampilkan indikator token (v8.4.0)', (t) async {
+    await t.pumpWidget(_wrap(const ToolOutputView(
+      text: 'baris satu\nbaris dua',
+      tokensIn: 1200,
+      tokensOut: 300,
+    )));
+    await t.pump();
+    expect(find.byKey(const ValueKey('tool-output-tokens')), findsOneWidget);
+    expect(find.textContaining('token 1.5k'), findsOneWidget);
+    expect(find.textContaining('masuk 1.2k'), findsOneWidget);
+    expect(find.textContaining('keluar 300'), findsOneWidget);
+  });
+
+  testWidgets('ToolOutputView tanpa token -> baris token tidak tampil', (t) async {
+    await t.pumpWidget(_wrap(const ToolOutputView(text: 'x')));
+    await t.pump();
+    expect(find.byKey(const ValueKey('tool-output-tokens')), findsNothing);
+  });
 }

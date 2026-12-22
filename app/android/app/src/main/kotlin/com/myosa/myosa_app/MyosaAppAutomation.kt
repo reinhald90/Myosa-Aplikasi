@@ -161,15 +161,34 @@ object MyosaAppAutomation {
     }
 
     /** Kirim teks lewat dialog bagikan Android. */
-    fun shareText(ctx: Context, text: String): JSONObject = try {
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, text)
+    fun shareText(ctx: Context, text: String): JSONObject {
+        val body = text.trim()
+        if (body.isEmpty()) {
+            return JSONObject().put("ok", false).put("error", "teks kosong, tidak ada yang dibagikan")
         }
-        ctx.startActivity(Intent.createChooser(send, "Bagikan").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        JSONObject().put("ok", true).put("result", "dialog bagikan dibuka")
-    } catch (e: Exception) {
-        JSONObject().put("ok", false).put("error", "${e.javaClass.simpleName}: ${e.message}")
+        return try {
+            // v8.4.0: FLAG_ACTIVITY_NEW_TASK harus ada di chooser (dipanggil dari
+            // applicationContext); EXTRA_SUBJECT membantu aplikasi penerima.
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, body)
+                putExtra(Intent.EXTRA_SUBJECT, "Myosa")
+            }
+            val chooser = Intent.createChooser(send, "Bagikan").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val targets = ctx.packageManager.queryIntentActivities(send, 0)
+            if (targets.isEmpty()) {
+                return JSONObject().put("ok", false)
+                    .put("error", "tidak ada aplikasi yang bisa menerima teks untuk dibagikan")
+            }
+            ctx.startActivity(chooser)
+            JSONObject().put("ok", true)
+                .put("targets", targets.size)
+                .put("result", "dialog bagikan dibuka (${targets.size} aplikasi)")
+        } catch (e: Exception) {
+            JSONObject().put("ok", false).put("error", "${e.javaClass.simpleName}: ${e.message}")
+        }
     }
 
     /**

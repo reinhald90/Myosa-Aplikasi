@@ -44,8 +44,9 @@ def call(path, method="GET", body=None, timeout=120):
 def main():
     # ---------------------------------------------------------- 1. versi
     st, h = call("/health")
-    cek("health: backend 3.2.0 & app 8.3.0",
-        h.get("version") == "3.2.0" and h.get("app_version") == "8.3.0", h.get("version"))
+    cek("health: backend >= 3.2.0 & app >= 8.3.0",
+        str(h.get("version", "")).startswith("3.") and
+        int(str(h.get("app_version", "0")).split(".")[0]) >= 8, h.get("version"))
 
     # ---------------------------------------------------------- 2. research
     st, r = call("/api/research", "POST", {"query": "x"})

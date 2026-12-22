@@ -13,14 +13,28 @@ Dipakai oleh /health, /api/info, log startup, dan uji.
 """
 from __future__ import annotations
 
-BACKEND_VERSION = "3.2.0"
+BACKEND_VERSION = "3.3.0"
 API_VERSION = "v3"
 ENGINE_VERSION = 2
-APP_VERSION = "8.3.0"
+APP_VERSION = "8.4.0"
 AGENT_VERSION = "7.1.0"
-RELEASE_NAME = "Myosa Backend V3.2.0"
+RELEASE_NAME = "Myosa Backend V3.3.0"
 
 CHANGELOG = [
+    {
+        "version": "3.3.0",
+        "date": "2026-12-22",
+        "title": "Myosa Backend V3.3.0 + Android v8.4.0 — Token, TTS, Bagikan, Splash",
+        "notes": [
+            "engine.py: event done membawa tokens {in,out,total} nyata dari provider (stream_options include_usage; fallback bila provider menolak)",
+            "providers.py: usage dilaporkan untuk OpenAI-compatible, Anthropic, Gemini, Responses",
+            "server.py: usage_record memakai token nyata dari provider (bukan perkiraan) bila tersedia",
+            "Android v8.4.0: indikator token di bawah output tool (dekat Salin/Bagikan), ringkasan giliran + token",
+            "Android v8.4.0: TTS diperbaiki (satu TextToSpeech, applicationContext, main thread, reply idempoten, timeout, pesan galat jelas)",
+            "Android v8.4.0: Bagikan diperbaiki (share sheet via channel myosa/device + fallback native:share, cek target, error jelas)",
+            "Android v8.4.0: SplashScreen baru (logo berdenyut halus, bar progres bergerak, versi build)",
+        ],
+    },
     {
         "version": "3.2.0",
         "date": "2026-12-22",

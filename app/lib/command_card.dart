@@ -122,7 +122,12 @@ class _CommandCardState extends State<CommandCard> {
                   else if (hasOut)
                     MyosaOutputGutter(
                       color: b.ok ? Ag.line : Ag.danger.withOpacity(.5),
-                      child: ToolOutputView(text: b.output, ok: b.ok),
+                      child: ToolOutputView(
+                        text: b.output,
+                        ok: b.ok,
+                        tokensIn: b.tokensIn,
+                        tokensOut: b.tokensOut,
+                      ),
                     ),
                 ],
               ),

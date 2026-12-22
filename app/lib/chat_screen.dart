@@ -1278,14 +1278,20 @@ class _MessageRow extends StatelessWidget {
   /// Kirim ulang pesan user (dipakai aksi "Putar ulang").
   final VoidCallback? onRetrySend;
 
-  /// Ringkasan pemakaian giliran terakhir: "3 langkah · 4,2 dtk".
+  /// Ringkasan pemakaian giliran terakhir: "3 langkah · 4,2 dtk · 1,2k token".
   String get _summary {
     final st = controller.steps;
     final el = controller.elapsed;
-    if (st <= 0 && el <= 0) return '';
+    final tk = controller.tokensTotal;
+    if (st <= 0 && el <= 0 && tk <= 0) return '';
     final parts = <String>[];
     if (st > 0) parts.add('$st langkah');
     if (el > 0) parts.add('${el.toStringAsFixed(1).replaceAll('.', ',')} dtk');
+    if (tk > 0) {
+      parts.add(tk >= 1000
+          ? '${(tk / 1000).toStringAsFixed(1).replaceAll('.', ',')}k token'
+          : '$tk token');
+    }
     return parts.join(' · ');
   }
 
@@ -2014,7 +2020,12 @@ class _ToolRowState extends State<_ToolRow> {
           if (_open && has)
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-              child: ToolOutputView(text: b.output, ok: b.ok),
+              child: ToolOutputView(
+                text: b.output,
+                ok: b.ok,
+                tokensIn: b.tokensIn,
+                tokensOut: b.tokensOut,
+              ),
             ),
         ],
       ),

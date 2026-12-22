@@ -1,5 +1,29 @@
 # Changelog — Myosa
 
+## Myosa Backend V3.3.0 + Android v8.4.0 (2026-12-22) — Token, TTS, Bagikan & Splash
+
+### Backend
+- `engine.py`: event `done` membawa `tokens: {in, out, total}` NYATA dari provider
+  (`stream_options.include_usage` untuk OpenAI-compatible; usage dari Anthropic/Gemini/Responses).
+  Bila provider menolak `stream_options`, otomatis dicoba ulang tanpa opsi itu.
+- `providers.py`: semua adaptor melaporkan event `usage` seragam.
+- `server.py`: `usage_record` memakai token nyata (perkiraan kasar hanya bila provider tidak melaporkan).
+- `versions.py`: backend 3.3.0, app 8.4.0.
+
+### Android v8.4.0 (build 42)
+- Indikator token: baris tipis di bawah output tool (dekat Salin/Bagikan):
+  `token 1.5k · masuk 1.2k · keluar 300`. Juga di ringkasan giliran.
+- TTS diperbaiki (penyebab force close): satu instance `TextToSpeech` dipakai ulang
+  dengan `applicationContext`, semua di main thread, reply idempoten + timeout 8 dtk,
+  `stopSpeak` tidak shutdown bersamaan, bahasa fallback ke `Locale.US`, tombol
+  "dengar" menampilkan pesan galat jelas.
+- Bagikan diperbaiki: tombol Bagikan memanggil channel `myosa/device` (`share`) lalu
+  fallback ke `native:share`; `shareText` mengecek aplikasi penerima, memakai
+  `FLAG_ACTIVITY_NEW_TASK` di chooser, mengembalikan `targets` nyata, error jelas.
+- SplashScreen baru: logo berdenyut halus, wordmark MYOSA / AGENT, bar progres
+  bergerak, status nyata proses init, dan versi build.
+- `AppVersion` 8.4.0 (42), pubspec 8.4.0+42, codename "Token, TTS, Bagikan & Splash".
+
 ## Myosa Backend V3.2.0 + Android v8.3.0 (2026-12-22) — Deep Research & Perpustakaan
 
 ### Backend

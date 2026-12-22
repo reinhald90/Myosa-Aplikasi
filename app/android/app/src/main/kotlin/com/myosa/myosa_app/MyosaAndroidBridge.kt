@@ -125,40 +125,90 @@ object MyosaAndroidBridge {
         return JSONObject().put("ok", true).put("result", "clipboard diisi ${text.length} karakter")
     }
 
-    /** TTS butuh init asinkron; laporkan hasil sebenarnya. */
+    /** TTS (v8.4.0): satu instance TextToSpeech yang dipakai ulang. */
     private var activeTts: TextToSpeech? = null
+    private var ttsReady = false
 
     /** Hentikan TTS yang sedang berjalan (Read Aloud). */
     fun stopSpeak() {
         try {
-            activeTts?.stop()
-            activeTts?.shutdown()
+            Handler(Looper.getMainLooper()).post {
+                try { activeTts?.stop() } catch (_: Exception) {}
+            }
         } catch (_: Exception) {}
-        activeTts = null
     }
 
     fun speak(ctx: Context, text: String, callback: (JSONObject) -> Unit) {
-        var tts: TextToSpeech? = null
-        var answered = false
+        val app = ctx.applicationContext
         val handler = Handler(Looper.getMainLooper())
-        fun finish(o: JSONObject) {
-            if (answered) return
-            answered = true
-            handler.removeCallbacksAndMessages(null)
-            try { tts?.shutdown() } catch (_: Exception) {}
-            callback(o)
+        val clean = text.trim()
+        if (clean.isEmpty()) {
+            callback(JSONObject().put("ok", false).put("error", "teks kosong"))
+            return
         }
-        tts = TextToSpeech(ctx) { status ->
-            if (status != TextToSpeech.SUCCESS) {
-                finish(JSONObject().put("ok", false).put("error", "mesin TTS tidak tersedia"))
-            } else {
-                tts?.language = Locale.getDefault()
-                activeTts = tts
-                tts?.speak(text.take(1000), TextToSpeech.QUEUE_FLUSH, null, "myosa")
-                handler.postDelayed({ finish(JSONObject().put("ok", true).put("result", "TTS dimulai")) }, 400)
+        var answered = false
+        val timeout = Runnable {
+            if (!answered) {
+                answered = true
+                callback(JSONObject().put("ok", false)
+                    .put("error", "TTS timeout (mesin tidak menjawab)"))
             }
         }
-        handler.postDelayed({ finish(JSONObject().put("ok", false).put("error", "TTS timeout")) }, 5000)
+        handler.postDelayed(timeout, 8000)
+        fun reply(o: JSONObject) {
+            if (answered) return
+            answered = true
+            handler.removeCallbacks(timeout)
+            callback(o)
+        }
+        fun doSpeak(t: TextToSpeech) {
+            try {
+                val res = t.setLanguage(Locale.getDefault())
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    t.setLanguage(Locale.US)
+                }
+                t.setSpeechRate(1.0f)
+                val r = t.speak(clean.take(4000), TextToSpeech.QUEUE_FLUSH, null, "myosa")
+                if (r == TextToSpeech.SUCCESS) {
+                    reply(JSONObject().put("ok", true)
+                        .put("result", "TTS dimulai (${clean.length} karakter)"))
+                } else {
+                    reply(JSONObject().put("ok", false)
+                        .put("error", "mesin TTS menolak bicara (kode $r)"))
+                }
+            } catch (e: Exception) {
+                reply(JSONObject().put("ok", false)
+                    .put("error", "${e.javaClass.simpleName}: ${e.message}"))
+            }
+        }
+        handler.post {
+            try {
+                val existing = activeTts
+                if (existing != null && ttsReady) {
+                    doSpeak(existing)
+                } else {
+                    activeTts = TextToSpeech(app) { status ->
+                        handler.post {
+                            if (status != TextToSpeech.SUCCESS) {
+                                ttsReady = false
+                                activeTts = null
+                                reply(JSONObject().put("ok", false)
+                                    .put("error", "mesin TTS tidak tersedia di perangkat ini"))
+                            } else {
+                                ttsReady = true
+                                val t = activeTts
+                                if (t != null) doSpeak(t)
+                                else reply(JSONObject().put("ok", false)
+                                    .put("error", "TTS hilang saat init"))
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                reply(JSONObject().put("ok", false)
+                    .put("error", "gagal membuat TTS: ${e.javaClass.simpleName}: ${e.message}"))
+            }
+        }
     }
 
     fun openUrl(ctx: Context, url: String): JSONObject = AppIntentManager.openUrl(ctx, url)
