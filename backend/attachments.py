@@ -36,9 +36,9 @@ from typing import Any
 HOME = os.path.expanduser("~/.myosa-app")
 ROOT = os.path.join(HOME, "attachments")
 
-# Batas ukuran: 20 MB per file. Cukup untuk foto HP dan screenshot;
+# Batas ukuran: 60 MB per file (v8.0.0). Cukup untuk video pendek, audio, PDF;
 # file lebih besar ditolak dengan pesan jelas sebelum ditulis penuh.
-MAX_BYTES = 20 * 1024 * 1024
+MAX_BYTES = 60 * 1024 * 1024
 MAX_FILES_PER_MESSAGE = 6
 
 # Retensi: lampiran yatim (tidak dipakai percakapan) dihapus setelah ini.

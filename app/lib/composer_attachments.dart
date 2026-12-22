@@ -59,10 +59,10 @@ class AttachSheet extends StatelessWidget {
     );
   }
 
-  Future<void> _gallery(BuildContext ctx) async {
+  Future<void> _gallery(BuildContext ctx, {bool anyType = false}) async {
     final res = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: _imageMimes.keys.toList(),
+      type: anyType ? FileType.any : FileType.custom,
+      allowedExtensions: anyType ? null : _imageMimes.keys.toList(),
       withData: true,
     );
     if (res == null || res.files.isEmpty) return;
@@ -147,6 +147,9 @@ class AttachSheet extends StatelessWidget {
               'Gambar, PDF, teks, audio (dipilih lewat sistem)', () => _gallery(context)),
           item(Icons.photo_camera_outlined, 'Kamera',
               'Ambil foto lewat aplikasi kamera Android', () => _camera(context)),
+          item(Icons.video_library_outlined, 'Video & media lain',
+              'Video MP4, audio, PDF, teks — dipilih lewat sistem',
+              () => _gallery(context, anyType: true)),
           item(Icons.screenshot_monitor, 'Screenshot layar',
               onScreenshot == null
                   ? 'Belum tersedia di versi ini'

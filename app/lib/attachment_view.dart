@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'api.dart';
 import 'attachment_model.dart';
+import 'media_player_v800.dart';
 import 'theme.dart';
 
 /// Gambar satu lampiran: pratinjau lokal bila sudah ada, kalau tidak
@@ -259,29 +260,9 @@ class AttachmentStrip extends StatelessWidget {
               ),
             );
           }),
-        ...others.map((a) => Container(
-              margin: const EdgeInsets.only(bottom: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-              decoration: BoxDecoration(
-                color: Ag.field,
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(color: Ag.line),
-              ),
-              child: Row(
-                children: [
-                  Icon(_iconFor(a.mimeType), size: 15, color: Ag.dim),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(a.fileName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11.5, color: Ag.text)),
-                  ),
-                  Text(a.sizeLabel,
-                      style: const TextStyle(fontFamily: Ag.mono, fontSize: 9.5, color: Ag.dimmer)),
-                ],
-              ),
-            )),
+        // v8.0.0: video, audio, PDF, dan berkas lain pakai penampil media
+        // (putar di pemutar eksternal / buka / bagikan) — bukan sekadar nama file.
+        ...others.map((a) => MediaPlayerView(a: a, maxHeight: maxHeight)),
       ],
     );
   }
@@ -295,12 +276,7 @@ class AttachmentStrip extends StatelessWidget {
     return maxHeight * .75;
   }
 
-  static IconData _iconFor(String mime) {
-    if (mime == 'application/pdf') return Icons.picture_as_pdf_outlined;
-    if (mime.startsWith('audio/')) return Icons.audiotrack_outlined;
-    if (mime.startsWith('video/')) return Icons.videocam_outlined;
-    return Icons.insert_drive_file_outlined;
-  }
+
 
   void _open(BuildContext ctx, Attachment a) {
     Navigator.of(ctx).push(MaterialPageRoute(
