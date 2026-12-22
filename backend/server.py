@@ -2167,6 +2167,23 @@ def oauth_callback(code: str = Query(default=""), state: str = Query(default="")
         return JSONResponse(status_code=400, content={"ok": False, "error": str(e)})
 
 
+class OAuthCompleteIn(BaseModel):
+    provider: str = "canva"
+    code: str
+    state: str
+
+
+@app.post("/api/oauth/complete", dependencies=[Depends(auth)])
+def oauth_complete(body: OAuthCompleteIn) -> dict:
+    """Aplikasi menerima ?code=&state= di listener loopback lalu kirim ke sini."""
+    try:
+        return oauth.complete(body.provider, body.code, body.state)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"{type(e).__name__}: {e}")
+
+
 @app.get("/api/oauth/status", dependencies=[Depends(auth)])
 def oauth_status(provider: str = Query(default="canva")) -> dict:
     return oauth.status(provider)

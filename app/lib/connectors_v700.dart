@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'oauth_loopback.dart';
 import 'theme.dart';
 
 /// Konektor ala Claude: katalog server MCP siap pasang (Blender, Canva, …).
@@ -80,28 +81,59 @@ class _ConnectorsScreenState extends State<ConnectorsScreen> {
   }
 
   /// Mulai OAuth lalu buka browser: "langsung pergi ke web dan konek".
+  ///
+  /// Canva hanya menerima redirect loopback, jadi aplikasi membuka listener
+  /// 127.0.0.1:<port>/callback di HP sendiri, mengarahkan browser ke sana,
+  /// lalu meneruskan code+state ke backend (/api/oauth/complete).
   Future<void> _loginOauth(Map<String, dynamic> c) async {
     try {
+      final redirect = await OAuthLoopback.instance.start();
+      setState(() => _status = 'Menyiapkan OAuth…');
       final r = await Api.instance.post('/api/oauth/start', {
         'provider': c['id'],
-        'redirect_base': Api.instance.cfg.httpBase,
+        'redirect_base': redirect.replaceAll('/callback', ''),
       });
       final url = (r['authorize_url'] ?? '').toString();
       if (url.isEmpty) {
+        await OAuthLoopback.instance.stop();
         setState(() => _status = 'Gagal: authorize_url kosong');
         return;
       }
       final uri = Uri.tryParse(url);
       if (uri == null) {
+        await OAuthLoopback.instance.stop();
         setState(() => _status = 'URL OAuth tidak valid');
         return;
       }
-      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      // tunggu callback di latar belakang
+      final waiter = OAuthLoopback.instance.waitForCode();
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!mounted) return;
-      setState(() => _status = ok
-          ? 'Browser dibuka. Setujui izin ${c['name']} lalu kembali ke aplikasi.'
+      setState(() => _status = opened
+          ? 'Browser dibuka. Setujui izin ${c['name']} di browser…'
           : 'Tidak bisa membuka browser. URL: $url');
+      final cb = await waiter;
+      await OAuthLoopback.instance.stop();
+      if (cb == null) {
+        if (mounted) setState(() => _status = 'OAuth dibatalkan / waktu habis.');
+        return;
+      }
+      if (cb['error'] != null) {
+        if (mounted) setState(() => _status = 'OAuth ditolak: ${cb['error']}');
+        return;
+      }
+      final done = await Api.instance.post('/api/oauth/complete', {
+        'provider': c['id'],
+        'code': cb['code'],
+        'state': cb['state'],
+      });
+      if (!mounted) return;
+      setState(() => _status = done['ok'] == true
+          ? '${c['name']} terhubung.'
+          : 'Gagal menukar token: ${done['error'] ?? done['detail'] ?? '-'}');
+      await _muat();
     } catch (e) {
+      await OAuthLoopback.instance.stop();
       if (mounted) setState(() => _status = 'Gagal mulai OAuth: $e');
     }
   }
