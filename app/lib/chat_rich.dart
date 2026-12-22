@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'app_automation_ui.dart';
 import 'artifacts_v400.dart';
 import 'attachment_view.dart';
 import 'command_card.dart';
@@ -38,6 +39,24 @@ class RichChatRenderer extends StatelessWidget {
   Widget build(BuildContext context) {
     switch (bubble.kind) {
       case BubbleKind.tool:
+        if (bubble.tool == 'app') {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              automationFromBubble(
+                argsPreview: bubble.argsPreview,
+                output: bubble.output,
+                pending: bubble.pending,
+                ok: bubble.ok,
+              ),
+              if (!bubble.pending)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12, left: 31),
+                  child: CommandCard(bubble: bubble, defaultOpen: false),
+                ),
+            ],
+          );
+        }
         return CommandCard(bubble: bubble, defaultOpen: true);
       case BubbleKind.approval:
         return _approvalCard(context);

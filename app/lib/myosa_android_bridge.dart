@@ -114,6 +114,25 @@ class MyosaAndroidBridge {
   Future<NativeResult> dial(String number) => _call('dial', {'number': number});
   Future<NativeResult> share(String text) => _call('share', {'text': text});
 
+  // ------------------------------------------------------------ automasi aplikasi (v6.0.0)
+
+  Future<NativeResult> appList({String query = '', int limit = 100}) =>
+      _call('app_list', {'query': query, 'limit': limit});
+  Future<NativeResult> appInfo(String package) =>
+      _call('app_info', {'package': package});
+  Future<NativeResult> appOpen(String package) =>
+      _call('app_open', {'package': package});
+  Future<NativeResult> appActivity(String package, String activity) =>
+      _call('app_activity', {'package': package, 'activity': activity});
+  Future<NativeResult> appDeepLink(String url, {String package = ''}) =>
+      _call('app_deeplink', {'url': url, 'package': package});
+  Future<NativeResult> appShareFiles(List<String> paths,
+          {String mime = '*/*', String text = ''}) =>
+      _call('app_share_files', {'paths': paths, 'mime': mime, 'text': text});
+  Future<NativeResult> automationStatus() => _call('app_automation_status');
+  Future<NativeResult> appSettings(String package) =>
+      _call('app_settings', {'package': package});
+
   // ------------------------------------------------------------ file (SAF)
 
   Future<NativeResult> safPick() => _call('saf_pick');

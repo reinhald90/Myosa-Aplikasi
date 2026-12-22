@@ -45,6 +45,8 @@ A11Y_ACTIONS = {
 NATIVE_READ = {
     "info", "battery", "storage", "network", "permissions", "sensors", "sensor",
     "camera_info", "app_files", "saf_list", "saf_read", "shell_cwd", "shell_history",
+    # v6.0.0: automasi aplikasi (MyosaAppAutomation)
+    "app_list", "app_info", "app_automation_status",
 }
 NATIVE_ACT = {
     "camera", "location", "contacts", "sms", "toast", "vibrate", "notification",
@@ -52,6 +54,8 @@ NATIVE_ACT = {
     "saf_pick", "saf_write", "file_pick",
     # terminal internal Myosa (bukan shell bebas sistem)
     "shell", "shell_cancel", "shell_cd",
+    # v6.0.0: automasi aplikasi — buka aplikasi/activity/deep link, bagikan file
+    "app_open", "app_activity", "app_deeplink", "app_share_files", "app_settings",
 }
 NATIVE_OPS = NATIVE_READ | NATIVE_ACT
 

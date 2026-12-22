@@ -174,6 +174,21 @@ TOOLS = [
             {"text": ("string", "isi catatan")}, ["text"]),
     _schema("note_list", "Baca catatan terakhir dari ~/.myosa/notes.md", {}, []),
     _schema("doctor", "Health check server (provider, disk, memori, layanan, alat). Hanya baca.", {}, []),
+    _schema("app",
+            "Automasi aplikasi Android user lewat mekanisme resmi Android (tanpa root). "
+            "action: list (daftar aplikasi bisa dibuka), info (cek terpasang + versi), "
+            "open (buka aplikasi), activity (buka layar tertentu), deeplink (buka URL/skema), "
+            "share_files (bagikan berkas lewat share sheet), status (apa yang tersedia), "
+            "settings (halaman pengaturan aplikasi).",
+            {"action": ("string", "list|info|open|activity|deeplink|share_files|status|settings"),
+             "package": ("string", "nama package, mis. com.alightcreative.motion"),
+             "activity": ("string", "nama activity untuk action=activity"),
+             "url": ("string", "deep link / URL untuk action=deeplink"),
+             "paths": ("string", "daftar path dipisah koma untuk action=share_files"),
+             "query": ("string", "filter untuk action=list"),
+             "mime": ("string", "MIME untuk share_files, default */*"),
+             "text": ("string", "teks tambahan untuk share_files")},
+            ["action"]),
     _schema("web_search",
             "Cari di web (DuckDuckGo) dan baca halaman teratas. Hasil bernomor "
             "untuk sitasi [1], [2]. Gunakan saat jawaban butuh info terkini.",
@@ -601,7 +616,44 @@ def _t_web_fetch(s: Session, a: dict) -> str:
         return f"ERROR: {type(e).__name__}: {e}"
 
 
+def _t_app(s: Session, a: dict) -> str:
+    """Automasi aplikasi: dikirim ke HP lewat DeviceBridge sebagai native:app_*.
+
+    BRIDGE.run adalah coroutine dan tool ini berjalan di thread executor
+    (tanpa event loop), jadi loop baru dibuat untuk menunggu jawaban HP.
+    """
+    import asyncio
+    from device import BRIDGE, NATIVE_OPS
+    action = str(a.get("action") or "").strip().lower()
+    mapping = {
+        "list": "app_list", "info": "app_info", "open": "app_open",
+        "activity": "app_activity", "deeplink": "app_deeplink",
+        "share_files": "app_share_files", "status": "app_automation_status",
+        "settings": "app_settings",
+    }
+    op = mapping.get(action)
+    if not op:
+        return ("ERROR: action app tidak dikenal. Pilih: list, info, open, activity, "
+                "deeplink, share_files, status, settings")
+    if op not in NATIVE_OPS:
+        return f"ERROR: operasi {op} belum diizinkan backend"
+    args = {k: v for k, v in a.items() if k != "action" and v is not None}
+    if not BRIDGE.connected:
+        return ("ERROR: HP tidak tersambung. Buka aplikasi Myosa Agent, tab HP, "
+                "lalu tekan 'Sambungkan HP'.")
+    try:
+        loop = asyncio.new_event_loop()
+        try:
+            out = loop.run_until_complete(BRIDGE.run("native:" + op, args))
+        finally:
+            loop.close()
+    except Exception as e:  # noqa: BLE001
+        return f"ERROR: gagal mengirim ke HP: {type(e).__name__}: {e}"
+    return str(out)
+
+
 DISPATCH.update({
+    "app": _t_app,
     "web_search": _t_web_search,
     "web_fetch": _t_web_fetch,
     "system_info": _t_system_info,
@@ -671,6 +723,9 @@ def risk_of(name: str, args: dict) -> str:
     """Perkiraan risiko untuk ditampilkan di kartu izin pada aplikasi."""
     if name in READ_ONLY_TOOLS:
         return "low"
+    if name == "app":
+        act = str(args.get("action") or "").lower()
+        return "low" if act in ("list", "info", "status") else "medium"
     if name == "phone":
         act = str(args.get("action"))
         # membaca saja: layar dan info perangkat

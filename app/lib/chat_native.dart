@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'app_automation_ui.dart';
 import 'artifacts_v400.dart';
 import 'attachment_view.dart';
 import 'chat_mode.dart';
@@ -59,6 +60,14 @@ class NativeChatRenderer extends StatelessWidget {
   /// Tool: satu baris ringkas `⏺ tool(args) · status`, bisa diketuk untuk
   /// membuka keluaran (memakai CommandCard yang sudah ada, ringkas).
   Widget _nativeTool(BuildContext context) {
+    if (bubble.tool == 'app') {
+      return automationFromBubble(
+        argsPreview: bubble.argsPreview,
+        output: bubble.output,
+        pending: bubble.pending,
+        ok: bubble.ok,
+      );
+    }
     return Opacity(
       opacity: 0.92,
       child: CommandCard(bubble: bubble, defaultOpen: false),

@@ -30,6 +30,8 @@ class _DeviceScreenState extends State<DeviceScreen> {
   Map<String, dynamic> _net = {};
   Map<String, dynamic> _featureStatus = {};
   bool _loading = false;
+  String _infoError = '';
+  bool _loaded = false;
 
   static const _quick = [
     ('info', 'Info perangkat'),
@@ -116,7 +118,10 @@ class _DeviceScreenState extends State<DeviceScreen> {
 
   Future<void> _load() async {
     if (!mounted) return;
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _infoError = '';
+    });
     final b = MyosaAndroidBridge.instance;
     final info = await b.info();
     final sensors = await b.sensors();
@@ -127,13 +132,22 @@ class _DeviceScreenState extends State<DeviceScreen> {
     if (!mounted) return;
     setState(() {
       _loading = false;
-      _info = info.data;
-      _sensors = (sensors.data['sensors'] as List?) ?? [];
-      _cam = cam.data;
-      _perms = perms.data;
-      _net = net.data;
+      _loaded = info.ok && info.data.isNotEmpty;
+      if (!info.ok) _infoError = info.error ?? 'data perangkat tidak terbaca';
+      _info = info.ok ? info.data : {};
+      _sensors = sensors.ok ? ((sensors.data['sensors'] as List?) ?? []) : [];
+      _cam = cam.ok ? cam.data : {};
+      _perms = perms.ok ? perms.data : {};
+      _net = net.ok ? net.data : {};
       _featureStatus = feat;
     });
+  }
+
+  /// Nilai + alasan bila kosong (bukan "-" tanpa penjelasan).
+  String _val(dynamic v, String fallback) {
+    final t = (v ?? '').toString().trim();
+    if (t.isEmpty || t == '-') return fallback;
+    return t;
   }
 
   Future<void> _run(String op) async {
@@ -189,13 +203,27 @@ class _DeviceScreenState extends State<DeviceScreen> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                   ),
-                  Tag(_loading ? 'MEMUAT' : 'SIAP', color: _loading ? Ag.clay : Ag.sage),
+                  Tag(
+                      _loading
+                          ? 'MEMUAT'
+                          : (_loaded ? 'SIAP' : 'BELUM TERBACA'),
+                      color: _loading
+                          ? Ag.clay
+                          : (_loaded ? Ag.sage : Ag.danger)),
                 ],
               ),
+              if (_infoError.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text('Info perangkat belum terbaca: $_infoError',
+                      style: const TextStyle(fontSize: 11.5, color: Ag.danger)),
+                ),
               const SizedBox(height: 10),
-              StatRow('Model', '${info['manufacturer'] ?? '-'} ${info['model'] ?? ''}'.trim()),
-              StatRow('Android', '${info['android_version'] ?? '-'} (SDK ${info['sdk'] ?? '-'})'),
-              StatRow('CPU', '${info['cpu_cores'] ?? '-'} core'),
+              StatRow('Model', _val('${info['manufacturer'] ?? ''} ${info['model'] ?? ''}'.trim(),
+                  'belum terbaca — tekan "Muat ulang info"')),
+              StatRow('Android',
+                  "${_val(info['android_version'], 'belum terbaca')} (SDK ${info['sdk'] ?? '?'})"),
+              StatRow('CPU', '${info['cpu_cores'] ?? '?'} core'),
               StatRow('RAM', '${_bytes((info['ram_avail'] as num?) ?? 0)} bebas / '
                   '${_bytes((info['ram_total'] as num?) ?? 0)}'),
               StatRow('Uptime', info['uptime_ms'] == null ? '-'

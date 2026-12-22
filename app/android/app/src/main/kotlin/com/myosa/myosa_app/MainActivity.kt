@@ -48,6 +48,9 @@ class MainActivity : FlutterActivity() {
             "saf_pick", "saf_list", "saf_read", "saf_write", "file_pick",
             "app_files", "shell", "shell_cancel", "shell_cwd", "shell_cd", "shell_history",
             "screenshot_start", "screenshot_capture", "screenshot_stop", "screenshot_status",
+            // v6.0.0: automasi aplikasi (MyosaAppAutomation)
+            "app_list", "app_info", "app_open", "app_activity", "app_deeplink",
+            "app_share_files", "app_automation_status", "app_settings",
         )
     }
 
@@ -369,12 +372,17 @@ class MainActivity : FlutterActivity() {
         b: MyosaAndroidBridge,
     ) {
         when (op) {
-            "info" -> ok(b.deviceInfo(this))
-            "battery" -> ok(b.battery(this))
-            "storage" -> ok(b.storage(this))
-            "network" -> ok(b.network(this))
-            "permissions" -> ok(b.permissions(this))
-            "sensors" -> ok(org.json.JSONObject().put("ok", true).put("sensors", b.sensors(this)))
+            // v6.0.0: operasi baca WAJIB mengembalikan {"ok": true, ...data}.
+            // Sebelumnya deviceInfo()/battery()/dst tidak punya field "ok",
+            // sehingga Dart menganggapnya gagal dan UI menampilkan "-".
+            "info" -> ok(withData(b.deviceInfo(this)))
+            "battery" -> ok(withData(b.battery(this)))
+            "storage" -> ok(withData(b.storage(this)))
+            "network" -> ok(withData(b.network(this)))
+            "permissions" -> ok(withData(b.permissions(this)))
+            "sensors" -> ok(org.json.JSONObject().put("ok", true)
+                .put("sensors", b.sensors(this))
+                .put("count", b.sensors(this).length()))
             "sensor" -> {
                 val type = (a["type"] as? String) ?: "accelerometer"
                 val map = mapOf("accelerometer" to Sensor.TYPE_ACCELEROMETER,
@@ -387,7 +395,7 @@ class MainActivity : FlutterActivity() {
                 val t = map[type] ?: return err("tipe sensor tidak dikenal: $type")
                 b.readSensor(this, t, (a["timeout_ms"] as? Number)?.toLong() ?: 2000) { ok(it) }
             }
-            "camera_info" -> ok(b.cameraInfo(this))
+            "camera_info" -> ok(withData(b.cameraInfo(this)))
             "camera" -> ok(MyosaNativeActions.cameraIntent(this))
             "location" -> ok(MyosaNativeActions.location(this))
             "contacts" -> ok(MyosaNativeActions.contacts(this, (a["limit"] as? Number)?.toInt() ?: 20))
@@ -400,6 +408,28 @@ class MainActivity : FlutterActivity() {
             "clipboard_set" -> ok(b.clipboardSet(this, (a["text"] as? String) ?: ""))
             "tts" -> b.speak(this, (a["text"] as? String) ?: "") { ok(it) }
             "open_url" -> ok(b.openUrl(this, (a["url"] as? String) ?: ""))
+            // ---- automasi aplikasi (v6.0.0)
+            "app_list" -> ok(MyosaAppAutomation.listApps(this,
+                (a["query"] as? String) ?: "", (a["limit"] as? Number)?.toInt() ?: 100))
+            "app_info" -> ok(MyosaAppAutomation.appInfo(this, (a["package"] as? String) ?: ""))
+            "app_open" -> ok(MyosaAppAutomation.openApp(this, (a["package"] as? String) ?: ""))
+            "app_activity" -> ok(MyosaAppAutomation.launchActivity(this,
+                (a["package"] as? String) ?: "", (a["activity"] as? String) ?: ""))
+            "app_deeplink" -> ok(MyosaAppAutomation.openDeepLink(this,
+                (a["url"] as? String) ?: "", (a["package"] as? String) ?: ""))
+            "app_share_files" -> {
+                val raw = a["paths"]
+                val paths = when (raw) {
+                    is List<*> -> raw.map { it.toString() }
+                    is String -> raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                    else -> emptyList<String>()
+                }
+                ok(MyosaAppAutomation.shareFiles(this, paths,
+                    (a["mime"] as? String) ?: "*/*", (a["text"] as? String) ?: ""))
+            }
+            "app_automation_status" -> ok(MyosaAppAutomation.status(this, this))
+            "app_settings" -> ok(MyosaAppAutomation.openAppSettings(this,
+                (a["package"] as? String) ?: ""))
             "dial" -> ok(b.dial(this, (a["number"] as? String) ?: ""))
             "share" -> ok(b.shareText(this, (a["text"] as? String) ?: ""))
 
@@ -578,6 +608,22 @@ class MainActivity : FlutterActivity() {
             }
         } catch (e: Exception) {
             result.success(mapOf("ok" to false, "error" to "${e.javaClass.simpleName}: ${e.message}"))
+        }
+    }
+
+    /** Bungkus data jadi {"ok":true, "data":{...}} + salin field ke root. */
+    private fun withData(src: org.json.JSONObject): org.json.JSONObject {
+        val o = org.json.JSONObject().put("ok", true).put("data", src)
+        mergeData(o, src)
+        return o
+    }
+
+    /** Salin semua field objek data ke objek utama (kompatibel pembaca lama). */
+    private fun mergeData(dst: org.json.JSONObject, src: org.json.JSONObject) {
+        val it = src.keys()
+        while (it.hasNext()) {
+            val k = it.next()
+            if (k != "ok" && k != "data") dst.put(k, src.get(k))
         }
     }
 
