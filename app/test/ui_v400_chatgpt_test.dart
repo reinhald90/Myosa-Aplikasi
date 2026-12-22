@@ -11,9 +11,9 @@ Widget _wrap(Widget child) => MaterialApp(
 
 void main() {
   group('v4.0.0 5 fitur ala ChatGPT', () {
-    test('versi 7.2.1 build 29', () {
-      expect(AppVersion.name, '7.2.1');
-      expect(AppVersion.build, 29);
+    test('versi 7.3.0 build 30', () {
+      expect(AppVersion.name, '7.3.0');
+      expect(AppVersion.build, 30);
     });
 
     test('Canvas: ekstrak artifact html, mermaid, dan kode', () {

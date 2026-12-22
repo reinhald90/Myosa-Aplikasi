@@ -11,10 +11,10 @@ Widget _wrap(Widget child) => MaterialApp(
 
 void main() {
   group('v3.0.0 fitur baru (10)', () {
-    test('versi aplikasi 7.2.1 build 29', () {
-      expect(AppVersion.name, '7.2.1');
-      expect(AppVersion.build, 29);
-      expect(AppVersion.label, '7.2.1 (29)');
+    test('versi aplikasi 7.3.0 build 30', () {
+      expect(AppVersion.name, '7.3.0');
+      expect(AppVersion.build, 30);
+      expect(AppVersion.label, '7.3.0 (30)');
     });
 
     testWidgets('FeaturesScreen punya 10 tab fitur baru', (t) async {

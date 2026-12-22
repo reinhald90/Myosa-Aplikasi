@@ -1,0 +1,3 @@
+# ninja log v5
+0	479	1797904518448681088	CMakeFiles/myosa_native.dir/myosa_native.cpp.o	fdbd9a249eb237f2
+479	543	1797904518507686269	/root/myosa-app/app/build/app/intermediates/cxx/RelWithDebInfo/2a2te5m4/obj/arm64-v8a/libmyosa_native.so	548e869e6adec243

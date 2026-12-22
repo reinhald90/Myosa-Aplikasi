@@ -138,6 +138,15 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
+        // v7.3.0: Pigeon (type-safe Dart<->Kotlin) + C++ JNI (NDK).
+        try {
+            com.myosa.myosa_app.pigeon.NativeApi.setUp(
+                flutterEngine.dartExecutor.binaryMessenger,
+                com.myosa.myosa_app.nativebridge.NativeApiImpl(this)
+            )
+        } catch (e: Throwable) {
+            android.util.Log.e("MyosaPigeon", "gagal setUp NativeApi: " + e.message)
+        }
         // Aliran langsung: status jaringan & sensor (EventChannel).
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, NativeEventManager.NETWORK_CHANNEL)
             .setStreamHandler(NativeEventManager.NetworkHandler(this))

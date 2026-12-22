@@ -68,3 +68,13 @@ android {
 flutter {
     source = "../.."
 }
+
+// v7.3.0: library native C++ (NDK) untuk MyosaNativeCpp
+android {
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+}

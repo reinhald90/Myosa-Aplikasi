@@ -1,0 +1,7 @@
+[
+{
+  "directory": "/root/myosa-app/app/android/app/.cxx/RelWithDebInfo/2a2te5m4/x86_64",
+  "command": "/root/android-sdk/ndk/23.1.7779620/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android21 --sysroot=/root/android-sdk/ndk/23.1.7779620/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Dmyosa_native_EXPORTS -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security -fexceptions -frtti -stdlib=libc++ -O2 -g -DNDEBUG -fPIC -std=gnu++17 -o CMakeFiles/myosa_native.dir/myosa_native.cpp.o -c /root/myosa-app/app/android/app/src/main/cpp/myosa_native.cpp",
+  "file": "/root/myosa-app/app/android/app/src/main/cpp/myosa_native.cpp"
+}
+]

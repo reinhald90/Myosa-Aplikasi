@@ -1,0 +1,27 @@
+{
+  "buildFiles": [
+    "/root/myosa-app/app/android/app/src/main/cpp/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/root/android-sdk/cmake/3.22.1/bin/ninja",
+      "-C",
+      "/root/myosa-app/app/android/app/.cxx/RelWithDebInfo/2a2te5m4/x86_64",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/root/android-sdk/cmake/3.22.1/bin/ninja",
+    "-C",
+    "/root/myosa-app/app/android/app/.cxx/RelWithDebInfo/2a2te5m4/x86_64",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "myosa_native::@6890427a1f51a3e7e1df": {
+      "artifactName": "myosa_native",
+      "abi": "x86_64",
+      "output": "/root/myosa-app/app/build/app/intermediates/cxx/RelWithDebInfo/2a2te5m4/obj/x86_64/libmyosa_native.so",
+      "runtimeFiles": []
+    }
+  }
+}

@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'pigeon/native_api.g.dart';
+
 /// Hasil satu operasi native.
 class NativeResult {
   const NativeResult({
@@ -74,7 +76,18 @@ class MyosaAndroidBridge {
       .receiveBroadcastStream()
       .map((e) => jsonDecode(e.toString()) as Map<String, dynamic>);
 
+  /// v7.3.0: coba lewat Pigeon (type-safe) dulu, lalu jatuh ke MethodChannel lama.
+  static final NativeApi _pigeon = NativeApi();
+
   Future<NativeResult> _call(String op, [Map<String, dynamic> args = const {}]) async {
+    // 1) Pigeon (channel dev.flutter.pigeon.myosa_app.NativeApi.call)
+    try {
+      final reply = await _pigeon.call(NativeCall(op: op, argsJson: jsonEncode(args)));
+      final r = NativeResult.fromJson(reply.json);
+      if (r.ok || (r.error ?? "").isNotEmpty) return r;
+    } catch (_) {
+      // Pigeon belum ada di APK lama -> coba MethodChannel
+    }
     try {
       final raw = await _ch.invokeMethod<String>('native', {'op': op, 'args': args});
       if (raw == null) return NativeResult.failure('tidak ada jawaban platform');
