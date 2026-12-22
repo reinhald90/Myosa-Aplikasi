@@ -52,3 +52,40 @@ gagal; sesudah perbaikan lulus (`echo dari-loop` → `dari-loop`).
   sisi backend: perintah sekarang benar-benar dikirim ke `BRIDGE.run` (tanpa
   error loop) dan gagal dengan pesan jujur "HP tidak tersambung".
 - Flutter: tidak ada perubahan di sisi Dart pada investigasi ini.
+
+---
+
+# Investigasi lanjutan (v7.2.0) — "Native Bridge tidak bisa terhubung"
+
+## AKAR MASALAH #2 (terkonfirmasi dari kode)
+
+`MainActivity.kt` baris 35:
+
+    private val channelName = "myosa/device"
+
+dan `configureFlutterEngine` **hanya** mendaftarkan MethodChannel dengan nama itu.
+Sementara `MyosaAndroidBridge` di Dart (`lib/myosa_android_bridge.dart:60`)
+memanggil:
+
+    static const _ch = MethodChannel('myosa/native');
+
+Nama channel **tidak cocok** → setiap `invokeMethod('native', ...)` dari Dart
+(info, battery, sensors, camera_info, bridge_health, app_*, dll.) selalu
+melempar `MissingPluginException`, yang oleh kode lama diterjemahkan menjadi
+"jembatan native tidak tersedia (bukan Android)" / "belum terdaftar".
+
+EventChannel sudah benar (`myosa/native/network`, `myosa/native/sensors`).
+
+## Perbaikan (v7.2.0)
+
+- `MainActivity.configureFlutterEngine` mendaftarkan **kedua** channel:
+  `myosa/device` (lama: status, izin, run, speak/listen, termux, dll.)
+  dan `myosa/native` (baru: method `native` → `handleNative`, `featureStatus`).
+- APK v7.2.0 (build 28) dibangun ulang.
+
+## Yang belum terverifikasi
+
+Tidak ada perangkat fisik tersambung (`adb devices` kosong) → bukti akhir
+"info perangkat tampil & perintah agent jalan di HP" belum bisa diambil.
+Yang terbukti: nama channel di Dart dan Kotlin kini sama (bisa dicek di kode),
+APK terkompilasi, 137 tes Flutter lulus, `flutter analyze` bersih.

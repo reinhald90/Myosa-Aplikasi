@@ -34,6 +34,12 @@ import com.myosa.myosa_app.native.PermissionManager
 class MainActivity : FlutterActivity() {
     private val channelName = "myosa/device"
 
+    // v7.2.0: channel native yang dipanggil Dart (MyosaAndroidBridge).
+    // Sebelumnya hanya "myosa/device" yang didaftarkan, sehingga semua
+    // invokeMethod('native', ...) dari Dart selalu MissingPluginException.
+    private val nativeChannelName = "myosa/native"
+    private var nativeChannel: MethodChannel? = null
+
     companion object {
         /**
          * Aksi `native:*` yang boleh diminta backend. Sengaja hanya operasi
@@ -115,6 +121,22 @@ class MainActivity : FlutterActivity() {
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
                 .also { ch ->
                     ch.setMethodCallHandler { call, result -> handle(call, result) }
+                }
+        // Channel native: Dart memanggil method 'native' dengan {op, args}.
+        nativeChannel =
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, nativeChannelName)
+                .also { ch ->
+                    ch.setMethodCallHandler { call, result ->
+                        if (call.method == "native") {
+                            handleNative(call, result)
+                        } else if (call.method == "featureStatus") {
+                            MyosaAccessibilityState.enabled = isAccessibilityEnabled()
+                            MyosaAccessibilityState.running = MyosaAccessibilityService.instance != null
+                            result.success(PermissionManager.allStatuses(this).toString())
+                        } else {
+                            result.notImplemented()
+                        }
+                    }
                 }
         // Aliran langsung: status jaringan & sensor (EventChannel).
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, NativeEventManager.NETWORK_CHANNEL)
