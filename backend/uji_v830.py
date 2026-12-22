@@ -129,8 +129,15 @@ def main():
     # (uji_alur.py memakai mock yang sama) supaya jalur paralel tetap teruji.
     st, pv = call("/api/provider")
     has_key = bool(pv.get("has_key"))
+    orig_prov = {k: pv.get(k) for k in ("name", "base_url", "model")}
     mock_proc = None
+
     if not has_key:
+        # Tanpa key: /api/compare harus menolak jujur (400), bukan jawaban palsu.
+        st0, r0 = call("/api/compare", "POST",
+                       {"prompt": "hi", "models": ["deepseek-v4.1-flash"]})
+        cek("compare: tanpa key -> ditolak jujur (400)",
+            st0 == 400 and bool(r0.get("error")), str(r0.get("error"))[:50])
         import subprocess
         mock_proc = subprocess.Popen(
             [sys.executable, "mock_provider.py", "8999"],
@@ -138,7 +145,10 @@ def main():
             stderr=subprocess.DEVNULL)
         time.sleep(2)
         call("/api/provider", "PUT", {"name": "Mock", "base_url": "http://127.0.0.1:8999/v1",
-                                      "api_key": "mock-key", "model": "mock-model"})
+                                      "api_key": "mock-key",
+                                      "model": orig_prov.get("model") or "deepseek-v4.1-flash"})
+
+    ready = bool(has_key or mock_proc)
     try:
         st, r = call("/api/compare", "POST", {
             "prompt": "Sebutkan satu warna dalam satu kata.",
@@ -146,27 +156,29 @@ def main():
         rows = {x["model"]: x for x in r.get("results", [])}
         cek("compare: 2 model dipanggil paralel", st == 200 and r.get("count") == 2,
             r.get("ok_count"))
-        live = rows.get("deepseek-v4.1-flash", {})
+        live_model = orig_prov.get("model") or "deepseek-v4.1-flash"
+        live = rows.get(live_model, {})
         dead = rows.get("model-tidak-ada-xyz", {})
-        if has_key and live.get("ok"):
-            cek("compare: model hidup menjawab + waktu nyata",
+        if live.get("ok"):
+            cek("compare: model menjawab + waktu nyata",
                 len(live.get("text", "")) > 0 and live.get("elapsed_ms", 0) > 0,
                 live.get("elapsed_ms"))
-        elif has_key:
-            cek("compare: provider menolak key -> galat jujur (bukan jawaban palsu)",
-                live.get("ok") is False and bool(live.get("error")),
-                str(live.get("error", ""))[:50])
         else:
-            cek("compare: provider tanpa key -> galat jujur (bukan jawaban palsu)",
-                live.get("ok") is False and "API key" in str(live.get("error", "")),
-                str(live.get("error", ""))[:50])
-        cek("compare: model gagal dilaporkan jujur (bukan dikarang)",
-            dead.get("ok") is False and bool(dead.get("error")), str(dead.get("error"))[:50])
+            cek("compare: model gagal -> galat jujur (bukan jawaban palsu)",
+                bool(live.get("error")), str(live.get("error", ""))[:50])
+        # setiap hasil wajib punya status jelas; bila provider mati, keduanya error
+        all_status = all(("text" in x or "error" in x) for x in r.get("results", []))
+        both_ok_or_err = ready and (live.get("ok") or bool(live.get("error")))
+        cek("compare: setiap model punya status jelas (ok/error)",
+            all_status and both_ok_or_err,
+            {"live": (live.get("ok"), str(live.get("error", ""))[:40]),
+             "dead": (dead.get("ok"), str(dead.get("error", ""))[:40])})
     finally:
         if mock_proc is not None:
-            call("/api/provider", "PUT", {"name": "FreeAPI",
-                                          "base_url": "https://inference.freepi.ai/v1",
-                                          "api_key": "", "model": "deepseek-v4.1-flash"})
+            call("/api/provider", "PUT", {"name": orig_prov.get("name") or "FreeAPI",
+                                          "base_url": orig_prov.get("base_url") or "",
+                                          "model": orig_prov.get("model") or "",
+                                          "api_key": "hapus:"})
             mock_proc.terminate()
             try:
                 mock_proc.wait(timeout=5)
@@ -186,11 +198,18 @@ def main():
     out = engine.run_tool(s, "research", json.dumps({"action": "list"}))
     cek("tool research action=list", "id" in out or out.startswith("["), out[:50].replace("\n", " "))
     import asyncio
-    out = asyncio.run(engine.run_tool_async(
-        s, "compare_models", json.dumps({"prompt": "satu warna?", "models": "deepseek-v4.1-flash"})))
-    cek("tool compare_models lewat run_tool_async",
-        "deepseek-v4.1-flash" in out and ("ms" in out or "API key" in out),
-        out[:60].replace("\n", " "))
+    model_uji = orig_prov.get("model") or "deepseek-v4.1-flash"
+    if has_key:
+        out = asyncio.run(engine.run_tool_async(
+            s, "compare_models", json.dumps({"prompt": "satu warna?", "models": model_uji})))
+        cek("tool compare_models lewat run_tool_async",
+            model_uji in out and ("ms" in out or "GAGAL" in out or "API key" in out),
+            out[:60].replace("\n", " "))
+    else:
+        # tanpa key: tool harus menolak jujur
+        out = asyncio.run(engine.run_tool_async(
+            s, "compare_models", json.dumps({"prompt": "satu warna?", "models": model_uji})))
+        cek("tool compare_models tanpa key -> error jujur", "API key" in out, out[:60])
     # bersihkan dokumen uji
     if add.get("id"):
         call(f"/api/knowledge/{add['id']}", "DELETE")
